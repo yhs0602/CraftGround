@@ -12,6 +12,10 @@ import pytest
 import craftground
 from craftground import protocol_version
 from craftground.environment.action_space import ActionSpaceVersion, no_op_v2
+from craftground.environment.observation_converter import (
+    METAL_RGBA_ENV,
+    METAL_RGBA_HANDLE_PREFIX,
+)
 from craftground.environment.vulkan_cuda import DIRECT_BUFFER_HANDLE
 from craftground.initial_environment_config import Difficulty, WorldType
 from craftground.screen_encoding_modes import ScreenEncodingMode
@@ -442,13 +446,40 @@ def test_block_interaction_and_frame_orientation(
             else:
                 obs = env.step(action)[0]
             assert (obs["full"].yaw - yaw + 180) % 360 - 180 == pytest.approx(30, abs=2)
-            assert np.mean(rgb != rgb_pixels(obs)) > 0.005
+            turned_pixels = rgb_pixels(obs)
+            assert np.mean(rgb != turned_pixels) > 0.005
+
+            if tensor_device == "mps":
+                handle = obs["full"].ipc_handle
+                if os.environ.get(METAL_RGBA_ENV, "1") == "1":
+                    assert handle.startswith(METAL_RGBA_HANDLE_PREFIX)
+                    assert len(handle) == len(METAL_RGBA_HANDLE_PREFIX) + 4
+                else:
+                    assert len(handle) == 4
+                assert not obs["full"].image
+
+                reverse = dict(no_op_v2(), camera_yaw=-30)
+                # Retain the frames without a pixel read between actions.
+                frames = [
+                    env.step(reverse if i % 2 == 0 else action)[0]
+                    for i in range(12)
+                ]
+                references = [pixels.astype(np.int16) for pixels in (rgb, turned_pixels)]
+                for i, frame in enumerate(frames):
+                    assert frame["full"].yaw == pytest.approx(yaw + 30 * (i % 2), abs=2)
+                    pixels = rgb_pixels(frame).astype(np.int16)
+                    expected, other = references[i % 2], references[1 - i % 2]
+                    assert np.mean(np.abs(pixels - expected)) < np.mean(np.abs(pixels - other))
+                return obs, turned_pixels
 
     try:
         env.reset()
-        check_scene()
+        retained = check_scene()
         if tensor_device:
             env.reset(options={"fast_reset": False})
             check_scene()
+            if retained is not None:
+                old_observation, old_pixels = retained
+                np.testing.assert_array_equal(rgb_pixels(old_observation), old_pixels)
     finally:
         env.close()

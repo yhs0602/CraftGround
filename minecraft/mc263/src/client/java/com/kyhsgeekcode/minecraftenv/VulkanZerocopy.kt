@@ -1,6 +1,7 @@
 package com.kyhsgeekcode.minecraftenv
 
 import com.google.protobuf.ByteString
+import com.mojang.renderpearl.api.GpuFormat
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture
 
@@ -35,13 +36,14 @@ object VulkanZerocopy {
 
     fun initialize(
         device: VulkanDevice,
+        sourceFormat: GpuFormat,
         width: Int,
         height: Int,
         pythonPid: Int,
     ) {
         try {
             when (activeBackend()) {
-                Backend.METAL -> VulkanMetalZerocopy.initialize(device, width, height, pythonPid)
+                Backend.METAL -> VulkanMetalZerocopy.initialize(device, sourceFormat, width, height, pythonPid)
                 Backend.CUDA -> VulkanCudaZerocopy.initialize(device, width, height, pythonPid)
             }
         } catch (e: Throwable) {
