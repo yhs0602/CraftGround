@@ -21,7 +21,7 @@ endif()
 
 
 if(APPLE)
-    set(CMAKE_PREFIX_PATH "/usr/local/libtorch")
+    list(APPEND CMAKE_PREFIX_PATH "/usr/local/libtorch")
     find_package(Torch QUIET)
     if(Torch_FOUND)
         message(STATUS "Torch is available: libraries: ${TORCH_LIBRARIES}")
@@ -116,6 +116,8 @@ if(APPLE)
         target_compile_options(craftground_native PRIVATE -ffunction-sections -fdata-sections)
         target_link_libraries(craftground_native PRIVATE ${LIBTORCH_CPU_PATH} ${LIBC10_PATH} ${LIBOMP_PATH} ${LIBTORCH_PYTHON_PATH})
         target_link_options(craftground_native PRIVATE -Wl,-dead_strip)
+        # The matching PyTorch wheel supplies these dylibs alongside CraftGround.
+        set_property(TARGET craftground_native APPEND PROPERTY INSTALL_RPATH "@loader_path/../torch/lib")
     endif()
     target_link_libraries(craftground_native PRIVATE "-lobjc")
 elseif(CUDAToolkit_FOUND)

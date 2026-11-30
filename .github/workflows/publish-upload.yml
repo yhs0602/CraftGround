@@ -27,36 +27,102 @@ jobs:
     uses: ./.github/workflows/publish-build-sdist.yml
   build_runtime_packages:
     uses: ./.github/workflows/publish-build-runtime-packages.yml
-  upload_all:
-    name: Upload if release
+  upload_runtimes:
+    name: Publish Minecraft runtimes
     needs: [build_cuda_wheels_linux, build_cuda_wheels_windows, build_nocuda_wheels, build_sdist, build_runtime_packages]
     runs-on: ubuntu-24.04
     if: github.event_name == 'release' && github.event.action == 'published'
     environment: pypi
     permissions:
+      contents: read
       id-token: write
       attestations: write
 
     steps:
-    - uses: actions/setup-python@v5
-      with:
-        python-version: "3.9"
-
     - uses: actions/download-artifact@v4
       with:
-        pattern: cibw-*
+        pattern: cibw-runtime-*
         merge-multiple: true
         path: dist
 
-    - name: Generate artifact attestation for sdist and wheels
+    - name: Generate artifact attestation for runtime packages
       uses: actions/attest-build-provenance@v1
       with:
-        subject-path: "dist/*"
+        subject-path: dist/*
 
     - uses: pypa/gh-action-pypi-publish@release/v1
       with:
         attestations: true
-        # craftground-runtime-mc121/mc262 aren't bumped on every core release
-        # (see minecraft/mc121, mc262 pyproject.toml `version`), so re-uploading
-        # an unchanged runtime wheel is expected and shouldn't fail the job.
+        # Runtime versions are reused across core releases.
+        skip-existing: true
+
+  verify_published_runtimes:
+    name: Verify runtime wheels are installable from PyPI
+    needs: upload_runtimes
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: cibw-runtime-*
+        merge-multiple: true
+        path: runtime-dist
+
+    - name: Wait for the runtime wheels on PyPI
+      run: |
+        shopt -s nullglob
+        wheels=(runtime-dist/*.whl)
+        test "${#wheels[@]}" -gt 0
+        requirements=()
+        for wheel in "${wheels[@]}"; do
+          IFS=- read -r name version _ <<< "${wheel##*/}"
+          requirements+=("$name==$version")
+        done
+
+        for delay in 0 5 10 20 30; do
+          sleep "$delay"
+          if python -m pip --isolated download --index-url https://pypi.org/simple \
+              --no-cache-dir --no-deps --only-binary=:all: --dest confirmed "${requirements[@]}"; then
+            exit 0
+          fi
+        done
+        exit 1
+
+  upload_core:
+    name: Publish CraftGround after runtime verification
+    needs: verify_published_runtimes
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'release' && github.event.action == 'published'
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: cibw-wheels-*
+        merge-multiple: true
+        path: dist
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: cibw-sdist
+        path: dist
+
+    - name: Generate artifact attestation for core sdist and wheels
+      uses: actions/attest-build-provenance@v1
+      with:
+        subject-path: dist/*
+
+    - uses: pypa/gh-action-pypi-publish@release/v1
+      with:
+        attestations: true
         skip-existing: true
