@@ -1,20 +1,13 @@
-recursive-include . *
+include LICENSE gradlew gradlew.bat gradle.properties settings.gradle build.gradle
+graft gradle
+graft src
+graft docs
 prune build
 prune dist
 prune run
 prune _deps
 prune .gradle
+prune .loom-cache
 prune CMakeFiles
-prune craftground_runtime_mc262.egg-info
-exclude CMakeCache.txt
-exclude cmake_install.cmake
-exclude compile_commands.json
-exclude Makefile
-exclude pyproject.toml
-exclude MANIFEST.in
-exclude .gitignore
-global-exclude *.so
-global-exclude *.dylib
-global-exclude *.dll
-global-exclude __pycache__
-global-exclude *.py[co]
+exclude CMakeCache.txt cmake_install.cmake compile_commands.json Makefile build.ninja .ninja_deps .ninja_log
+global-exclude *.so *.dylib *.dll *.py[cod]

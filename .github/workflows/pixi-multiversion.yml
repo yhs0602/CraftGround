@@ -1,0 +1,69 @@
+name: Pixi multi-version smoke test
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/pixi-multiversion.yml'
+      - 'pixi.toml'
+      - 'pixi.lock'
+      - 'tools/pixi/activate.sh'
+      - 'minecraft/**'
+      - 'shared-java/**'
+      - 'shared-native/**'
+      - 'tests/python/native_integration/pixi_multiversion_smoke.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the headless display and Mesa renderer
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglx-mesa0 libvulkan1 mesa-vulkan-drivers
+      - uses: prefix-dev/setup-pixi@v0.11.3
+        with:
+          pixi-version: v0.85.0
+          locked: true
+          # The local runtime wheels also depend on sources outside pixi.lock.
+          cache-key: pixi-multiversion-${{ hashFiles('shared-native/**', 'shared-java/**', 'minecraft/mc262/**', 'minecraft/mc263/**') }}-
+      - name: Start each installed Minecraft runtime on Linux
+        if: runner.os == 'Linux'
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/craftground-gradle
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          CRAFTGROUND_MC262_GRAPHICS_BACKEND: OPENGL
+          CRAFTGROUND_MC263_GRAPHICS_BACKEND: VULKAN
+        run: |
+          driver=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
+          test -f "$driver"
+          export VK_DRIVER_FILES="$driver"
+          xvfb-run -a pixi run --locked smoke-multiversion
+      # Full rendering on macOS requires a desktop session with working OpenGL.
+      - name: Verify the native wheel and compile each installed runtime on Apple Silicon
+        if: runner.os == 'macOS'
+        run: |
+          pixi run --locked python - <<'PY'
+          import subprocess
+
+          import craftground.craftground_native
+          from craftground.environment.runtime_packages import resolve_runtime_env_path
+
+          for version in ("1.21", "26.2", "26.3"):
+              print(f"Building the Minecraft {version} native runtime", flush=True)
+              subprocess.run(
+                  ["bash", "gradlew", "--no-daemon", "compileCpp"],
+                  cwd=resolve_runtime_env_path(version),
+                  check=True,
+              )
+          PY
