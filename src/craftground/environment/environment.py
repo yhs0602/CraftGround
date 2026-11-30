@@ -209,7 +209,7 @@ class CraftGroundEnvironment(gym.Env):
     def ensure_alive(self, fast_reset, extra_commands, seed: int):
         if self.is_alive:
             if fast_reset:
-                self.observation_converter.finish_vulkan_read()
+                self.observation_converter.finish_cuda_read()
                 self.ipc.send_fastreset2(extra_commands)
                 return
             else:
@@ -379,7 +379,7 @@ class CraftGroundEnvironment(gym.Env):
         # send the action
         self.last_action = action
         with self.logger.profile("send_action_and_commands"):
-            self.observation_converter.finish_vulkan_read()
+            self.observation_converter.finish_cuda_read()
             # Translate the action v1 to v2
             if self.action_space_version == ActionSpaceVersion.V1_MINEDOJO:
                 translated_action = translate_action_to_v2(action)

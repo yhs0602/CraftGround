@@ -62,7 +62,7 @@ class ObservationConverter:
         self.internal_type = ObservationTensorType.NONE
         self.surface_receiver = None
         self.vulkan_receiver: Optional[VulkanCudaBufferReceiver] = None
-        self._vulkan_read_finished = None
+        self._cuda_read_finished = None
         self._shared_frame = None
         self.image_width = image_width
         self.image_height = image_height
@@ -96,15 +96,15 @@ class ObservationConverter:
                     "To use JAX encoding mode, please install the craftground[jax] package."
                 )
 
-    def finish_vulkan_read(self) -> None:
-        if self._vulkan_read_finished is not None:
-            self._vulkan_read_finished.synchronize()
+    def finish_cuda_read(self) -> None:
+        if self._cuda_read_finished is not None:
+            self._cuda_read_finished.synchronize()
 
     def release_shared_frame(self) -> None:
         try:
-            self.finish_vulkan_read()
+            self.finish_cuda_read()
         finally:
-            self._vulkan_read_finished = None
+            self._cuda_read_finished = None
             self.surface_receiver = None
             if self.vulkan_receiver is not None:
                 self.vulkan_receiver.close()
@@ -139,19 +139,29 @@ class ObservationConverter:
         ):
             if self.internal_type == ObservationTensorType.NONE:
                 self.initialize_zerocopy(observation.ipc_handle)
-            if self.internal_type == ObservationTensorType.VULKAN_CUDA_DLPACK:
+            direct_vulkan = (
+                self.internal_type == ObservationTensorType.VULKAN_CUDA_DLPACK
+            )
+            if direct_vulkan:
+                # flip() materializes a snapshot of the shared Vulkan buffer.
+                snapshot = self._shared_frame[:, :, :3].flip(0)
+            else:
+                snapshot = self._shared_frame.clone()
+
+            if self._cuda_read_finished is not None:
                 import torch
 
-                # flip() materializes a snapshot. Record the end of the read on
-                # the same stream so Vulkan can safely reuse its buffer.
-                rgb = self._shared_frame[:, :, :3].flip(0)
-                self._vulkan_read_finished.record(torch.cuda.current_stream(rgb.device))
+                # The next action or reset can overwrite this buffer in Minecraft.
+                self._cuda_read_finished.record(
+                    torch.cuda.current_stream(snapshot.device)
+                )
+
+            if direct_vulkan:
+                rgb = snapshot
+            elif self.internal_type == ObservationTensorType.APPLE_TENSOR:
+                rgb = snapshot[:, :, [2, 1, 0]].flip(0)
             else:
-                frame = self._shared_frame.clone()
-                if self.internal_type == ObservationTensorType.APPLE_TENSOR:
-                    rgb = frame[:, :, [2, 1, 0]].flip(0)
-                else:
-                    rgb = frame[:, :, :3].flip(0)
+                rgb = snapshot[:, :, :3].flip(0)
             if self.output_type == ScreenEncodingMode.ZEROCOPY_JAX:
                 import jax.dlpack
 
@@ -276,7 +286,7 @@ class ObservationConverter:
             self.vulkan_receiver = None
             capsule = receiver.open(self.image_width, self.image_height)
             self._shared_frame = torch.utils.dlpack.from_dlpack(capsule)
-            self._vulkan_read_finished = torch.cuda.Event()
+            self._cuda_read_finished = torch.cuda.Event()
             self.internal_type = ObservationTensorType.VULKAN_CUDA_DLPACK
             return
 
@@ -314,7 +324,7 @@ class ObservationConverter:
             print(rgb_array_or_tensor.device)
             print(f"{rgb_array_or_tensor.data_ptr()=}\n\n")
             self._shared_frame = rgb_array_or_tensor
-            # drop alpha, flip y axis, and clone
+            self._cuda_read_finished = torch.cuda.Event()
             self.internal_type = ObservationTensorType.CUDA_DLPACK
 
     initialize_jax_zerocopy = initialize_zerocopy
