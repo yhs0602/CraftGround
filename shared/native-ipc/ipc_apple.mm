@@ -89,8 +89,7 @@ mtl_tensor_from_mach_port(unsigned int machPort, int width, int height) {
 
     if (!mtlBuffer) {
         CFRelease(ioSurface);
-        throw std::runtime_error(
-            "Failed to create Metal buffer from IOSurface"
+        throw std::runtime_error("Failed to create Metal buffer from IOSurface"
         );
     }
 
