@@ -25,7 +25,7 @@ jobs:
       - name: Install the headless display and Mesa renderer
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglx-mesa0
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglx-mesa0 libvulkan1 mesa-vulkan-drivers
       - uses: prefix-dev/setup-pixi@v0.11.3
         with:
           pixi-version: v0.85.0
@@ -34,4 +34,10 @@ jobs:
         env:
           GRADLE_USER_HOME: ${{ runner.temp }}/craftground-gradle
           LIBGL_ALWAYS_SOFTWARE: '1'
-        run: xvfb-run -a pixi run --locked smoke-multiversion
+          CRAFTGROUND_MC262_GRAPHICS_BACKEND: OPENGL
+          CRAFTGROUND_MC263_GRAPHICS_BACKEND: VULKAN
+        run: |
+          driver=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
+          test -f "$driver"
+          export VK_DRIVER_FILES="$driver"
+          xvfb-run -a pixi run --locked smoke-multiversion

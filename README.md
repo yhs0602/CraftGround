@@ -51,11 +51,18 @@ The environment includes the published CraftGround core, the 1.21 runtime from
 PyPI, and the 26.2 and 26.3 runtimes from the checkout. Choose a version in Python
 with `craftground.make(mc_version="1.21")`, `"26.2"`, or `"26.3"`.
 
-Use a working OpenGL display to launch Minecraft. On a headless host with Xvfb
-and Mesa installed, run `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a pixi run --locked smoke-multiversion`
-to check all three versions. First launch needs network access for Gradle and
-Minecraft downloads and can build native code. Gradle also downloads JDK 25 for
-26.2 and 26.3 when a matching JDK is unavailable.
+Use a working graphics display to launch Minecraft. On a headless Ubuntu host
+with Xvfb and Mesa's OpenGL and Vulkan drivers installed, check all three versions
+with the following command. Minecraft 26.3 uses Vulkan under Xvfb.
+
+```sh
+LIBGL_ALWAYS_SOFTWARE=1 CRAFTGROUND_MC263_GRAPHICS_BACKEND=VULKAN \
+  xvfb-run -a pixi run --locked smoke-multiversion
+```
+
+First launch needs network access for Gradle and Minecraft downloads and can
+build native code. Gradle also downloads JDK 25 for 26.2 and 26.3 when a matching
+JDK is unavailable.
 
 ### Quick start (conda / mamba)
 ```bash

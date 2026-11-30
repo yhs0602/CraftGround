@@ -1,7 +1,5 @@
 """Exercise all three installed Minecraft runtimes in one Python process."""
 
-import os
-
 import numpy as np
 
 import craftground
@@ -10,9 +8,6 @@ from craftground.screen_encoding_modes import ScreenEncodingMode
 
 
 def main():
-    os.environ["CRAFTGROUND_MC262_GRAPHICS_BACKEND"] = "OPENGL"
-    os.environ["CRAFTGROUND_MC263_GRAPHICS_BACKEND"] = "OPENGL"
-
     for version in ("1.21", "26.2", "26.3"):
         print(f"Starting Minecraft {version}", flush=True)
         env = craftground.make(
@@ -31,6 +26,7 @@ def main():
             rgb = observation["rgb"]
             assert rgb.shape == (120, 160, 3), (version, rgb.shape)
             assert rgb.dtype == np.uint8, (version, rgb.dtype)
+            print(f"Minecraft {version} returned an RGB observation", flush=True)
         finally:
             env.close()
 
