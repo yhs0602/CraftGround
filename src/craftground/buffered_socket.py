@@ -1,5 +1,5 @@
-import time
 import socket
+import time
 
 
 class BufferedSocket:
@@ -8,22 +8,26 @@ class BufferedSocket:
         self.buffer = b""
 
     def read(self, n: int, wait=False) -> bytes:
-        # print("Reading", n, "bytes")
-        if n == 0:
-            return b""
-        data = self.buffer
-        while len(data) < n:
+        if n <= len(self.buffer):
+            result, self.buffer = self.buffer[:n], self.buffer[n:]
+            return result
+
+        # Large observations arrive in many fragments. Fill one buffer instead
+        # of copying the accumulated prefix for every fragment.
+        data = memoryview(bytearray(n))
+        offset = len(self.buffer)
+        data[:offset] = self.buffer
+        while offset < n:
             try:
-                chunk = self.socket.recv(n - len(data))
-                if not chunk:
-                    break
-                data += chunk
+                received = self.socket.recv_into(data[offset:])
             except socket.timeout:
-                if wait:  # wait for more data
-                    # print("Waiting")
-                    time.sleep(0.01)
-                    continue
-                else:
+                if not wait:
                     raise
-        result, self.buffer = data[:n], data[n:]
-        return result
+                time.sleep(0.01)
+                continue
+            if not received:
+                break
+            offset += received
+
+        self.buffer = b""
+        return bytes(data[:offset])
