@@ -8,6 +8,12 @@
 #else
 #include <unistd.h>
 #endif
+#if defined(__linux__)
+#include <cerrno>
+#include <cstddef>
+#include <sys/socket.h>
+#include <sys/un.h>
+#endif
 
 #include "framebuffer_capturer.h"
 
@@ -321,4 +327,63 @@ Java_com_kyhsgeekcode_minecraftenv_VulkanCudaZerocopy_destroyCudaImportImpl(
     g_height = 0;
     g_initialized = false;
 }
+#if defined(__linux__)
+extern "C" JNIEXPORT void JNICALL
+Java_com_kyhsgeekcode_minecraftenv_VulkanCudaDirectBuffer_sendBufferFd(
+    JNIEnv *env, jobject, jstring path, jint fd, jbyteArray metadata
+) {
+    sockaddr_un address{};
+    address.sun_family = AF_UNIX;
+    const char *socketPath = env->GetStringUTFChars(path, nullptr);
+    if (!socketPath) {
+        close(fd);
+        return;
+    }
+    const size_t pathLength = std::strlen(socketPath);
+    if (pathLength < sizeof(address.sun_path))
+        std::memcpy(address.sun_path, socketPath, pathLength + 1);
+    env->ReleaseStringUTFChars(path, socketPath);
+
+    const char *error = nullptr;
+    if (pathLength >= sizeof(address.sun_path)) {
+        error = "Vulkan CUDA descriptor socket path is too long";
+    } else if (env->GetArrayLength(metadata) != 24) {
+        error = "Invalid Vulkan CUDA descriptor metadata";
+    } else {
+        jbyte payload[24];
+        env->GetByteArrayRegion(metadata, 0, sizeof(payload), payload);
+        const int sock = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+        if (sock < 0) {
+            error = std::strerror(errno);
+        } else {
+            iovec data{payload, sizeof(payload)};
+            alignas(cmsghdr) char control[CMSG_SPACE(sizeof(fd))]{};
+            msghdr message{};
+            message.msg_name = &address;
+            message.msg_namelen =
+                offsetof(sockaddr_un, sun_path) + pathLength + 1;
+            message.msg_iov = &data;
+            message.msg_iovlen = 1;
+            message.msg_control = control;
+            message.msg_controllen = sizeof(control);
+            cmsghdr *rights = CMSG_FIRSTHDR(&message);
+            rights->cmsg_level = SOL_SOCKET;
+            rights->cmsg_type = SCM_RIGHTS;
+            rights->cmsg_len = CMSG_LEN(sizeof(fd));
+            std::memcpy(CMSG_DATA(rights), &fd, sizeof(fd));
+            ssize_t sent;
+            do {
+                sent = sendmsg(sock, &message, MSG_DONTWAIT);
+            } while (sent < 0 && errno == EINTR);
+            if (sent < 0)
+                error = std::strerror(errno);
+            close(sock);
+        }
+    }
+    close(fd);
+    if (error)
+        env->ThrowNew(env->FindClass("java/io/IOException"), error);
+}
+#endif
+
 #endif

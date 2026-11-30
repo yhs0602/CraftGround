@@ -10,6 +10,7 @@ import pytest
 import craftground
 from craftground import protocol_version
 from craftground.environment.action_space import ActionSpaceVersion, no_op_v2
+from craftground.environment.vulkan_cuda import DIRECT_BUFFER_HANDLE
 from craftground.initial_environment_config import Difficulty, WorldType
 from craftground.screen_encoding_modes import ScreenEncodingMode
 
@@ -215,6 +216,12 @@ def test_block_interaction_and_frame_orientation(
                 "JAVA_TOOL_OPTIONS", f"{options} -Dcraftground.{flag}=true".strip()
             )
 
+    direct_cuda = (
+        mode == ScreenEncodingMode.ZEROCOPY_TORCH
+        and tensor_device == "cuda"
+        and backend == "VULKAN"
+        and os.environ.get("CRAFTGROUND_VULKAN_CUDA_DIRECT") != "0"
+    )
     width, height = 319, 181
     config = craftground.InitialEnvironmentConfig(
         image_width=width,
@@ -311,7 +318,21 @@ def test_block_interaction_and_frame_orientation(
 
         if tensor_device:
             yaw = obs["full"].yaw
-            obs = env.step(dict(no_op_v2(), camera_yaw=30))[0]
+            action = dict(no_op_v2(), camera_yaw=30)
+            if direct_cuda:
+                import torch
+
+                # Issue the next action from another stream while retaining the
+                # first result. The prior frame must survive Vulkan's next write.
+                stream = torch.cuda.Stream(device=obs["rgb"].device)
+                with torch.cuda.stream(stream):
+                    obs = env.step(action)[0]
+                assert obs["full"].ipc_handle == DIRECT_BUFFER_HANDLE
+                assert not obs["full"].image
+                env.step(dict(no_op_v2(), camera_yaw=-30))
+                stream.synchronize()
+            else:
+                obs = env.step(action)[0]
             assert (obs["full"].yaw - yaw + 180) % 360 - 180 == pytest.approx(30, abs=2)
             assert np.mean(rgb != rgb_pixels(obs)) > 0.005
 

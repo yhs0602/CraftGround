@@ -18,6 +18,7 @@ import com.kyhsgeekcode.minecraftenv.proto.lidarResult
 import com.kyhsgeekcode.minecraftenv.proto.nearbyBiome
 import com.kyhsgeekcode.minecraftenv.proto.observationSpaceMessage
 import net.fabricmc.api.ClientModInitializer
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
 import net.minecraft.client.Minecraft
@@ -223,6 +224,9 @@ class MinecraftEnv : ClientModInitializer {
         resetPhase = ResetPhase.WAIT_INIT_ENDS
         csvLogger.log("Initial environment read; $ioPhase $resetPhase")
         val initializer = EnvironmentInitializer(initialEnvironment, csvLogger, messageIO)
+        ClientLifecycleEvents.CLIENT_STOPPING.register { _ ->
+            if (VulkanCudaObjectsState.cudaInteropEnabled) VulkanCudaZerocopy.close()
+        }
         ClientTickEvents.START_CLIENT_TICK.register(
             ClientTickEvents.StartTick { client: Minecraft ->
                 printWithTime("Start Client tick")
@@ -803,10 +807,8 @@ class MinecraftEnv : ClientModInitializer {
                         // called VulkanZerocopy.recordCopy instead) - the pixels went straight to
                         // the shared surface/buffer Python reads via ipcHandle, same as GL
                         // zerocopy's FramebufferCapturer.captureFramebuffer returning EMPTY here.
-                        // syncAfterFence() is a no-op on Metal (Python reads the IOSurface
-                        // directly) but on CUDA does the device-to-device copy into the
-                        // IPC-shared buffer - it must run after handlePresentCapture()'s
-                        // awaitPendingFence(), which by this point has already happened.
+                        // The legacy CUDA IPC path copies into its separate export buffer here.
+                        // Direct CUDA and Metal already share the Vulkan destination with Python.
                         VulkanZerocopy.syncAfterFence()
                         ByteString.EMPTY
                     } else if (captureBackend == Blaze3dCapture.CaptureBackend.BLAZE3D) {
