@@ -171,10 +171,8 @@ void copyFramebufferToIOSurface(
     int mouseX,
     int mouseY
 ) {
-    // mc262's main color target is a plain GL_TEXTURE_2D (see
-    // EnvironmentInitializer's Blaze3D backend detection); blit it into the
-    // IOSurface-backed GL_TEXTURE_RECTANGLE texture without ever needing
-    // an FBO id from the caller.
+    // Attach the caller's GL_TEXTURE_2D color target for the blit into the
+    // IOSurface-backed GL_TEXTURE_RECTANGLE texture.
     glBindFramebuffer(GL_READ_FRAMEBUFFER, sourceFbo);
     glFramebufferTexture2D(
         GL_READ_FRAMEBUFFER,
@@ -210,4 +208,7 @@ void copyFramebufferToIOSurface(
 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+
+    // Python reads this IOSurface on Metal as soon as the observation arrives.
+    glFinish();
 }

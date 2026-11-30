@@ -14,7 +14,7 @@ Use a full JDK 25 and set `JAVA_HOME` to that JDK so CMake can find the JNI head
 From a checkout with the Python native-extension build dependencies installed, run
 
 ```sh
-python -m pip install ./minecraft/mc263 '.[mc263]'
+python -m pip install ./minecraft/mc121 ./minecraft/mc263 '.[mc263]'
 ```
 
 For a macOS source build, the core Python extension also needs LibTorch. The release workflow uses LibTorch 2.5.1. With Python 3.11 and the matching PyTorch installed in the active environment, CMake can use its headers and libraries directly.
@@ -23,10 +23,10 @@ For a macOS source build, the core Python extension also needs LibTorch. The rel
 python -m pip install 'torch==2.5.1'
 export CMAKE_ARGS="-DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DTorch_DIR=$(python -c 'import torch; print(torch.utils.cmake_prefix_path)')/Torch"
 # Newer Apple Clang versions diagnose a specialization in the LibTorch 2.5.1 headers.
-CXXFLAGS="-Wno-invalid-specialization" python -m pip install ./minecraft/mc263 '.[mc263]'
+CXXFLAGS="-Wno-invalid-specialization" python -m pip install ./minecraft/mc121 ./minecraft/mc263 '.[mc263]'
 ```
 
-When installing locally built wheels, put both the core and runtime wheels in the same directory and use `python -m pip install --find-links ./dist 'craftground[mc263]==2.8.0'`.
+When installing locally built wheels, put both the core and runtime wheels in the same directory and use `python -m pip install --find-links ./dist 'craftground[mc263]==2.8.2'`.
 
 ## Running an episode
 
