@@ -1,11 +1,15 @@
 package com.kyhsgeekcode.minecraftenv.mixin;
 
 import com.kyhsgeekcode.minecraftenv.MinecraftEnv;
+import com.mojang.blaze3d.platform.Window;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.device.GpuSurface;
 import com.mojang.renderpearl.api.device.SurfaceException;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.sdl.SDLVideo;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -14,11 +18,16 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 // renderFrame() blits and presents only when a window image is acquired. An acquired image must
-// be presented before the next renderFrame() can proceed, so skip acquisition on SDL offscreen.
+// be presented before the next renderFrame() can proceed, so skip acquisition when SDL is
+// offscreen or when the Cocoa Vulkan window is minimized.
 // Capture still brackets CommandEncoder.submit() to deliver the frame rendered for this step.
 @Mixin(Minecraft.class)
 public class RenderMixin {
-  @Unique private Boolean craftground$offscreen;
+  @Shadow @Final private Window window;
+
+  @Unique private boolean craftground$surfaceModeInitialized;
+  @Unique private boolean craftground$offscreen;
+  @Unique private boolean craftground$cocoaVulkan;
 
   @Redirect(
       method = "renderFrame",
@@ -28,10 +37,15 @@ public class RenderMixin {
               target = "Lcom/mojang/renderpearl/api/device/GpuSurface;acquireNextTexture()V"))
   private void acquireWindowTexture(GpuSurface surface) throws SurfaceException {
     // The first acquisition occurs after SDL has initialized the video driver.
-    if (craftground$offscreen == null) {
-      craftground$offscreen = "offscreen".equals(SDLVideo.SDL_GetCurrentVideoDriver());
+    if (!craftground$surfaceModeInitialized) {
+      String driver = SDLVideo.SDL_GetCurrentVideoDriver();
+      craftground$offscreen = "offscreen".equals(driver);
+      craftground$cocoaVulkan =
+          "cocoa".equals(driver)
+              && "Vulkan".equals(RenderSystem.getDevice().getDeviceInfo().backendName());
+      craftground$surfaceModeInitialized = true;
     }
-    if (!craftground$offscreen) {
+    if (!craftground$offscreen && !(craftground$cocoaVulkan && window.isIconified())) {
       surface.acquireNextTexture();
     }
   }
