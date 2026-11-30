@@ -1,4 +1,5 @@
 #include <iostream>
+#include <memory>
 #include <pybind11/pybind11.h>
 #include "ipc.h"
 #define MACRO_STRINGIFY(x) #x
@@ -23,19 +24,12 @@ initialize_from_mach_port(unsigned int machPort, int width, int height) {
     return py::none();
 }
 
-py::capsule mtl_tensor_from_cuda_mem_handle(
-    const std::string &cuda_ipc_handle, int width, int height
-) {
-    DLManagedTensor *tensor =
-        mtl_tensor_from_cuda_ipc_handle(cuda_ipc_handle, width, height);
-
-    if (!tensor) {
-        throw std::runtime_error(
-            "Failed to create DLManagedTensor from CUDA IPC handle"
-        );
-    }
-
-    return py::capsule(tensor, "dltensor", [](PyObject *capsule) {
+static py::capsule to_dlpack_capsule(DLManagedTensor *tensor) {
+    // Keep ownership until PyCapsule_New succeeds.
+    std::unique_ptr<DLManagedTensor, void (*)(DLManagedTensor *)> owner(
+        tensor, tensor->deleter
+    );
+    auto capsule = py::capsule(tensor, "dltensor", [](PyObject *capsule) {
         // A DLPack consumer renames the capsule when it takes ownership.
         if (!PyCapsule_IsValid(capsule, "dltensor")) {
             return;
@@ -47,6 +41,16 @@ py::capsule mtl_tensor_from_cuda_mem_handle(
             managed_tensor->deleter(managed_tensor);
         }
     });
+    owner.release();
+    return capsule;
+}
+
+py::capsule mtl_tensor_from_cuda_mem_handle(
+    const std::string &cuda_ipc_handle, int width, int height
+) {
+    return to_dlpack_capsule(
+        mtl_tensor_from_cuda_ipc_handle(cuda_ipc_handle, width, height)
+    );
 }
 
 #else
@@ -112,6 +116,16 @@ PYBIND11_MODULE(craftground_native, m) {
 #endif
     m.def("initialize_from_mach_port", &initialize_from_mach_port);
     m.def("mtl_tensor_from_cuda_mem_handle", &mtl_tensor_from_cuda_mem_handle);
+#if defined(__linux__) && defined(HAS_CUDA)
+    m.def(
+        "cuda_tensor_from_vulkan_buffer",
+        [](int fd, py::bytes uuid, uint64_t size, int width, int height) {
+            return to_dlpack_capsule(
+                cuda_tensor_from_vulkan_buffer(fd, uuid, size, width, height)
+            );
+        }
+    );
+#endif
     m.def("initialize_shared_memory", &initialize_shared_memory);
     m.def("write_to_shared_memory", &write_to_shared_memory);
     m.def(

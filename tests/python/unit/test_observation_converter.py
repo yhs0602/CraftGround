@@ -42,3 +42,32 @@ def test_render_uses_processed_zero_copy_observation(tensor_type, channels):
 
     converter.release_shared_frame()
     assert converter.render() is None
+
+
+def test_cuda_ipc_frame_records_read_completion():
+    torch = pytest.importorskip("torch")
+    converter = ObservationConverter(
+        ScreenEncodingMode.ZEROCOPY_TORCH, 2, 2, MagicMock()
+    )
+    backing = torch.arange(16, dtype=torch.uint8).reshape(2, 2, 4)
+    expected = backing[:, :, :3].flip(0)
+    capsule, stream, event = object(), object(), MagicMock()
+    handle = bytes(68)
+    with (
+        patch(
+            "craftground.craftground_native.mtl_tensor_from_cuda_mem_handle",
+            return_value=capsule,
+        ),
+        patch.object(torch.utils.dlpack, "from_dlpack", return_value=backing),
+        patch.object(torch.cuda, "Event", return_value=event),
+        patch.object(torch.cuda, "current_stream", return_value=stream) as current_stream,
+    ):
+        frame, _ = converter.convert(ObservationSpaceMessage(ipc_handle=handle))
+
+    torch.testing.assert_close(frame, expected)
+    current_stream.assert_called_once_with(frame.device)
+    event.record.assert_called_once_with(stream)
+    converter.finish_cuda_read()
+    event.synchronize.assert_called_once()
+    converter.release_shared_frame()
+    assert event.synchronize.call_count == 2

@@ -26,6 +26,11 @@ from .observation_converter import ObservationConverter
 from .observation_space import declare_observation_space
 from .runtime_packages import resolve_runtime_env_path
 from .socket_ipc import SocketIPC
+from .vulkan_cuda import (
+    FD_SOCKET_ENV,
+    VulkanCudaBufferReceiver,
+    VulkanCudaImportError,
+)
 
 from ..csv_logger import CsvLogger, LogBackend
 from ..initial_environment_config import InitialEnvironmentConfig
@@ -108,6 +113,7 @@ class CraftGroundEnvironment(gym.Env):
         self.queued_commands = []
 
         self.process = None
+        self._vulkan_cuda_direct_disabled = False
         self.use_shared_memory = use_shared_memory
         if env_path is None:
             self.env_path = resolve_runtime_env_path(mc_version)
@@ -167,10 +173,19 @@ class CraftGroundEnvironment(gym.Env):
 
         self.ensure_alive(fast_reset, extra_commands, seed)
 
+        try:
+            final_obs = self._read_observation()
+        except VulkanCudaImportError as error:
+            self._vulkan_cuda_direct_disabled = True
+            self.logger.log(f"{error}; restarting Minecraft with CUDA IPC")
+            self.ensure_alive(False, extra_commands, seed)
+            final_obs = self._read_observation()
+        return final_obs, final_obs
+
+    def _read_observation(self):
         with self.logger.profile("read_response"):
             res = self.ipc.read_observation()
-        final_obs = self.convert_observation_v2(res)
-        return final_obs, final_obs
+        return self.convert_observation_v2(res)
 
     def convert_observation_v2(
         self, res: ObservationSpaceMessage
@@ -208,6 +223,7 @@ class CraftGroundEnvironment(gym.Env):
     def ensure_alive(self, fast_reset, extra_commands, seed: int):
         if self.is_alive:
             if fast_reset:
+                self.observation_converter.finish_cuda_read()
                 self.ipc.send_fastreset2(extra_commands)
                 return
             else:
@@ -296,6 +312,24 @@ class CraftGroundEnvironment(gym.Env):
             kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
 
         try:
+            my_env.pop(FD_SOCKET_ENV, None)
+            if self._vulkan_cuda_direct_disabled:
+                my_env["CRAFTGROUND_VULKAN_CUDA_DIRECT"] = "0"
+            if (
+                sys.platform == "linux"
+                and self.mc_version == "26.3"
+                and my_env.get("CRAFTGROUND_VULKAN_CUDA_DIRECT") != "0"
+                and self.encoding_mode in (
+                    ScreenEncodingMode.ZEROCOPY_TORCH,
+                    ScreenEncodingMode.ZEROCOPY_JAX,
+                )
+            ):
+                from .. import craftground_native
+
+                if hasattr(craftground_native, "cuda_tensor_from_vulkan_buffer"):
+                    receiver = VulkanCudaBufferReceiver()
+                    self.observation_converter.vulkan_receiver = receiver
+                    my_env[FD_SOCKET_ENV] = receiver.path
             self.process = subprocess.Popen(cmd, **kwargs)
             self.server_event = threading.Event()
             threading.Thread(
@@ -361,6 +395,7 @@ class CraftGroundEnvironment(gym.Env):
         # send the action
         self.last_action = action
         with self.logger.profile("send_action_and_commands"):
+            self.observation_converter.finish_cuda_read()
             # Translate the action v1 to v2
             if self.action_space_version == ActionSpaceVersion.V1_MINEDOJO:
                 translated_action = translate_action_to_v2(action)
@@ -373,10 +408,7 @@ class CraftGroundEnvironment(gym.Env):
         self.queued_commands.clear()
         # read the response
         self.logger.log("Sent action and reading response...")
-        with self.logger.profile("read_response"):
-            res = self.ipc.read_observation()
-        self.logger.log("Read observation...")
-        final_obs = self.convert_observation_v2(res)
+        final_obs = self._read_observation()
 
         reward = 0  # Initialize reward to zero
         done = False  # Initialize done flag to False
@@ -415,7 +447,10 @@ class CraftGroundEnvironment(gym.Env):
         self.queued_commands.extend(commands)
 
     def terminate(self, *, graceful=True):
-        self.observation_converter.release_shared_frame()
+        try:
+            self.observation_converter.release_shared_frame()
+        except Exception as error:
+            self.logger.log(f"Failed to release the shared GPU frame: {error}")
         self.server_event = None
         try:
             wait_for_exit = graceful and self.mc_version == "26.3" and self.ipc.is_alive()

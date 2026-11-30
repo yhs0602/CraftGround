@@ -12,12 +12,19 @@ from ..screen_encoding_modes import ScreenEncodingMode
 import numpy as np
 from PIL import Image, ImageDraw
 
+from .vulkan_cuda import (
+    DIRECT_BUFFER_HANDLE,
+    VulkanCudaBufferReceiver,
+    VulkanCudaImportError,
+)
+
 
 class ObservationTensorType(Enum):
     NONE = 0
     CUDA_DLPACK = 1
     APPLE_TENSOR = 2
     JAX_NP = 3
+    VULKAN_CUDA_DLPACK = 4
 
 
 if TYPE_CHECKING:
@@ -58,6 +65,8 @@ class ObservationConverter:
         self.output_type = output_type
         self.internal_type = ObservationTensorType.NONE
         self.surface_receiver = None
+        self.vulkan_receiver: Optional[VulkanCudaBufferReceiver] = None
+        self._cuda_read_finished = None
         self._shared_frame = None
         self.image_width = image_width
         self.image_height = image_height
@@ -91,12 +100,23 @@ class ObservationConverter:
                     "To use JAX encoding mode, please install the craftground[jax] package."
                 )
 
+    def finish_cuda_read(self) -> None:
+        if self._cuda_read_finished is not None:
+            self._cuda_read_finished.synchronize()
+
     def release_shared_frame(self) -> None:
-        self.surface_receiver = None
-        self._shared_frame = None
-        if self.internal_type != ObservationTensorType.NONE:
-            self.last_observations[0] = None
-            self.internal_type = ObservationTensorType.NONE
+        try:
+            self.finish_cuda_read()
+        finally:
+            self._cuda_read_finished = None
+            self.surface_receiver = None
+            if self.vulkan_receiver is not None:
+                self.vulkan_receiver.close()
+                self.vulkan_receiver = None
+            self._shared_frame = None
+            if self.internal_type != ObservationTensorType.NONE:
+                self.last_observations[0] = None
+                self.internal_type = ObservationTensorType.NONE
 
     def convert(
         self, observation: ObservationSpaceMessage
@@ -123,11 +143,29 @@ class ObservationConverter:
         ):
             if self.internal_type == ObservationTensorType.NONE:
                 self.initialize_zerocopy(observation.ipc_handle)
-            frame = self._shared_frame.clone()
-            if self.internal_type == ObservationTensorType.APPLE_TENSOR:
-                rgb = frame[:, :, [2, 1, 0]].flip(0)
+            direct_vulkan = (
+                self.internal_type == ObservationTensorType.VULKAN_CUDA_DLPACK
+            )
+            if direct_vulkan:
+                # flip() materializes a snapshot of the shared Vulkan buffer.
+                snapshot = self._shared_frame[:, :, :3].flip(0)
             else:
-                rgb = frame[:, :, :3].flip(0)
+                snapshot = self._shared_frame.clone()
+
+            if self._cuda_read_finished is not None:
+                import torch
+
+                # The next action or reset can overwrite this buffer in Minecraft.
+                self._cuda_read_finished.record(
+                    torch.cuda.current_stream(snapshot.device)
+                )
+
+            if direct_vulkan:
+                rgb = snapshot
+            elif self.internal_type == ObservationTensorType.APPLE_TENSOR:
+                rgb = snapshot[:, :, [2, 1, 0]].flip(0)
+            else:
+                rgb = snapshot[:, :, :3].flip(0)
             if self.output_type == ScreenEncodingMode.ZEROCOPY_JAX:
                 import jax.dlpack
 
@@ -239,12 +277,32 @@ class ObservationConverter:
         return rgb_array_or_tensor
 
     def initialize_zerocopy(self, ipc_handle: bytes):
-        import torch
+        import torch.utils.dlpack
         from ..craftground_native import initialize_from_mach_port  # type: ignore
         from ..craftground_native import mtl_tensor_from_cuda_mem_handle  # type: ignore
 
         if len(ipc_handle) == 0:
             raise ValueError("No ipc handle found.")
+        if ipc_handle == DIRECT_BUFFER_HANDLE:
+            receiver = self.vulkan_receiver
+            if receiver is None:
+                raise RuntimeError("Missing receiver for the Vulkan CUDA buffer")
+            try:
+                capsule = receiver.open(self.image_width, self.image_height)
+                shared_frame = torch.utils.dlpack.from_dlpack(capsule)
+            except Exception as error:
+                raise VulkanCudaImportError(
+                    f"Vulkan CUDA buffer import failed: {error}"
+                ) from error
+            self._shared_frame = shared_frame
+            self.vulkan_receiver = None
+            self._cuda_read_finished = torch.cuda.Event()
+            self.internal_type = ObservationTensorType.VULKAN_CUDA_DLPACK
+            return
+
+        if self.vulkan_receiver is not None:
+            self.vulkan_receiver.close()
+            self.vulkan_receiver = None
         if len(ipc_handle) == 4:
             mach_port = int.from_bytes(ipc_handle, byteorder="little", signed=False)
             print_with_time(f"{mach_port=}")
@@ -263,8 +321,6 @@ class ObservationConverter:
             # drop alpha, flip y axis, and clone
             self.internal_type = ObservationTensorType.APPLE_TENSOR
         else:
-            import torch.utils.dlpack
-
             cuda_dl_tensor = mtl_tensor_from_cuda_mem_handle(
                 ipc_handle,
                 self.image_width,
@@ -278,7 +334,7 @@ class ObservationConverter:
             print(rgb_array_or_tensor.device)
             print(f"{rgb_array_or_tensor.data_ptr()=}\n\n")
             self._shared_frame = rgb_array_or_tensor
-            # drop alpha, flip y axis, and clone
+            self._cuda_read_finished = torch.cuda.Event()
             self.internal_type = ObservationTensorType.CUDA_DLPACK
 
     initialize_jax_zerocopy = initialize_zerocopy

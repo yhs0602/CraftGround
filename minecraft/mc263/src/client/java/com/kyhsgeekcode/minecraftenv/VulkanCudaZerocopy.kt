@@ -26,13 +26,10 @@ import org.lwjgl.vulkan.VkPhysicalDeviceProperties2
 import java.util.Locale
 
 /**
- * Vulkan+CUDA ZEROCOPY: the Linux/Windows+NVIDIA counterpart of [VulkanMetalZerocopy], reusing the
- * same `cudaIpcGetMemHandle`/`cudaIpcOpenMemHandle` wire format the GL+CUDA path already uses (see
- * `shared-native/gl-capture/framebuffer_capturer_cuda.cpp`, `shared/native-ipc/ipc_cuda.cpp`) so
- * `observation_converter.py` needs no changes.
+ * Vulkan-to-CUDA capture. On Linux, [VulkanCudaDirectBuffer] exports one linear buffer
+ * directly to a Python client that supports it.
  *
- * Direction is the mirror image of Metal's: there, Vulkan *imports* a natively-created IOSurface.
- * Here, Vulkan *exports* its own image memory as an OS handle (a POSIX fd on Linux via
+ * The fallback copies through an image. Vulkan exports its own image memory as an OS handle (a POSIX fd on Linux via
  * `VK_KHR_external_memory_fd`, a `HANDLE` on Windows via `VK_KHR_external_memory_win32` -
  * `VK_KHR_external_memory` itself, i.e. the `VkExternalMemoryImageCreateInfo`/
  * `VkExportMemoryAllocateInfo` structs, is core since Vulkan 1.1 and needs no extension string),
@@ -61,6 +58,7 @@ object VulkanCudaZerocopy {
     var ipcHandle: ByteString = ByteString.EMPTY
         private set
 
+    private var directBuffer: VulkanCudaDirectBuffer? = null
     private var dstImage: Long = 0L
     private var dstMemory: Long = 0L
     private var cudaImportDone = false
@@ -83,6 +81,18 @@ object VulkanCudaZerocopy {
         @Suppress("UNUSED_PARAMETER") pythonPid: Int,
     ) {
         if (ipcHandle != ByteString.EMPTY) return
+
+        val socketPath = System.getenv("CRAFTGROUND_VULKAN_CUDA_FD_SOCKET")
+        if (!isWindows && !socketPath.isNullOrEmpty()) {
+            val direct = VulkanCudaDirectBuffer(device)
+            directBuffer = direct
+            if (direct.initialize(width, height, socketPath)) {
+                ipcHandle = direct.ipcHandle
+                return
+            }
+            direct.close()
+            directBuffer = null
+        }
 
         val vkDevice = device.vkDevice()
         val vkPhysicalDevice = vkDevice.physicalDevice
@@ -297,6 +307,10 @@ object VulkanCudaZerocopy {
         width: Int,
         height: Int,
     ) {
+        directBuffer?.let {
+            it.recordCopy(colorTexture, width, height)
+            return
+        }
         val cmd = (device.createCommandEncoder() as VulkanCommandEncoderAccessor).invokeCommandBuffer()
 
         MemoryStack.stackPush().use { stack ->
@@ -325,8 +339,7 @@ object VulkanCudaZerocopy {
     }
 
     /**
-     * Unlike Metal (where Python reads the IOSurface directly), the CUDA path needs one more
-     * device-to-device copy: `vkCmdCopyImage` writes into the *Vulkan-owned* exported image, but
+     * The legacy CUDA IPC path needs one more device-to-device copy: `vkCmdCopyImage` writes into the *Vulkan-owned* exported image, but
      * Python's `cudaIpcMemHandle` refers to a separate `cudaMalloc`'d buffer (see class kdoc for
      * why `cudaIpcGetMemHandle` can't target the imported view directly). This must be called
      * after [Blaze3dCapture.awaitPendingFence] has confirmed the `vkCmdCopyImage` submission
@@ -338,6 +351,11 @@ object VulkanCudaZerocopy {
     }
 
     fun close() {
+        directBuffer?.let {
+            it.close()
+            directBuffer = null
+            ipcHandle = ByteString.EMPTY
+        }
         if (dstImage == 0L && dstMemory == 0L && !cudaImportDone) return
         val device =
             (
@@ -382,7 +400,7 @@ object VulkanCudaZerocopy {
     private external fun destroyCudaImportImpl()
 }
 
-private object VulkanCudaUtilsCheck {
+internal object VulkanCudaUtilsCheck {
     fun check(
         result: Int,
         what: String,

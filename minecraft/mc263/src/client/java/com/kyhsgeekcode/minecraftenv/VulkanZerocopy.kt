@@ -63,9 +63,8 @@ object VulkanZerocopy {
     }
 
     /**
-     * No-op on Metal (Python reads the IOSurface directly once the fence completes). On CUDA,
-     * must be called after [Blaze3dCapture.awaitPendingFence] - see
-     * [VulkanCudaZerocopy.syncAfterFence] for why that path needs an extra device-to-device copy.
+     * Completes the legacy CUDA IPC copy after [Blaze3dCapture.awaitPendingFence].
+     * Metal and direct CUDA expose the Vulkan destination to Python.
      */
     fun syncAfterFence() {
         if (VulkanCudaObjectsState.cudaInteropEnabled) VulkanCudaZerocopy.syncAfterFence()
