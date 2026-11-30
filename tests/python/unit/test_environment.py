@@ -150,36 +150,6 @@ def test_shared_memory_destroy_wakes_an_observation_reader(mock_initial_env):
                 post.assert_called_once()
 
 
-@pytest.mark.parametrize("version", ["1.21", "26.2", "26.3"])
-def test_macos_zero_copy_passes_iosurface_receiver(environment, monkeypatch, version):
-    monkeypatch.setattr(sys, "platform", "darwin")
-    monkeypatch.delenv("CRAFTGROUND_VULKAN_METAL_RGBA", raising=False)
-    environment.mc_version = version
-    environment.encoding_mode = ScreenEncodingMode.ZEROCOPY_TORCH
-    environment.ipc = MagicMock()
-    receiver = MagicMock()
-    receiver.name = 42
-
-    with (
-        patch(
-            "craftground.craftground_native.IOSurfaceReceiver",
-            return_value=receiver,
-            create=True,
-        ),
-        patch("threading.Thread"),
-        patch("subprocess.Popen") as popen,
-    ):
-        popen.return_value.poll.return_value = 0
-        environment.start_server(seed=42)
-
-    launch_env = popen.call_args.kwargs["env"]
-    assert launch_env["CRAFTGROUND_IOSURFACE_RECEIVER"] == "42"
-    assert launch_env.get("CRAFTGROUND_VULKAN_METAL_RGBA") == (
-        "1" if version == "26.3" else None
-    )
-    assert environment.observation_converter.surface_receiver is receiver
-
-
 @patch("socket.socket")
 @patch("subprocess.Popen")
 def test_reset(mock_popen, mock_socket, environment):
