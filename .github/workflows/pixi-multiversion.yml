@@ -35,6 +35,8 @@ jobs:
         with:
           pixi-version: v0.85.0
           locked: true
+          # The local runtime wheels also depend on sources outside pixi.lock.
+          cache-key: pixi-multiversion-${{ hashFiles('shared-native/**', 'shared-java/**', 'minecraft/mc262/**', 'minecraft/mc263/**') }}-
       - name: Start each installed Minecraft runtime on Linux
         if: runner.os == 'Linux'
         env:

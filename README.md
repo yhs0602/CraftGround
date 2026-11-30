@@ -5,7 +5,7 @@
 [![Gradle Build](https://github.com/yhs0602/CraftGround/actions/workflows/gradle.yml/badge.svg)](https://github.com/yhs0602/CraftGround/actions/workflows/gradle.yml)
 <!-- [![Coverage Badge](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/yhs0602/8497c0c395a8d6b18d1e81f05ff57dba/raw/craftground__heads_main.json)]() -->
 ![Static Badge](https://img.shields.io/badge/Minecraft-1.21.0%20%7C%2026.2%20%7C%2026.3-green)
-![Static Badge](https://img.shields.io/badge/CraftGround-2.8.0-blue)
+![Static Badge](https://img.shields.io/badge/CraftGround-2.8.1-blue)
 
 <img src="docs/craftground.webp" alt="CraftGround_Logo" width="50%"/>
 
@@ -51,9 +51,9 @@ pixi install --locked
 pixi run python
 ```
 
-The environment includes the published CraftGround core, the 1.21 runtime from
-PyPI, and the 26.2 and 26.3 runtimes from the checkout. Choose a version in Python
-with `craftground.make(mc_version="1.21")`, `"26.2"`, or `"26.3"`.
+The environment installs the CraftGround core (currently 2.8.0) and the 1.21
+runtime from PyPI, plus the 26.2 and 26.3 runtimes from the checkout. Choose a
+version in Python with `craftground.make(mc_version="1.21")`, `"26.2"`, or `"26.3"`.
 
 Use a working graphics display to launch Minecraft. On a Mac with an active
 desktop session, run `pixi run --locked smoke-multiversion` to check all three
