@@ -11,6 +11,10 @@ FD_SOCKET_ENV = "CRAFTGROUND_VULKAN_CUDA_FD_SOCKET"
 _METADATA = struct.Struct("<16sQ")
 
 
+class VulkanCudaImportError(RuntimeError):
+    """The descriptor for a direct Vulkan capture could not be imported."""
+
+
 class VulkanCudaBufferReceiver:
     def __init__(self) -> None:
         self._directory = TemporaryDirectory(prefix="craftground-vk-", dir="/tmp")

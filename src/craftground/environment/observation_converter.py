@@ -12,7 +12,11 @@ from ..screen_encoding_modes import ScreenEncodingMode
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .vulkan_cuda import DIRECT_BUFFER_HANDLE, VulkanCudaBufferReceiver
+from .vulkan_cuda import (
+    DIRECT_BUFFER_HANDLE,
+    VulkanCudaBufferReceiver,
+    VulkanCudaImportError,
+)
 
 
 class ObservationTensorType(Enum):
@@ -283,9 +287,15 @@ class ObservationConverter:
             receiver = self.vulkan_receiver
             if receiver is None:
                 raise RuntimeError("Missing receiver for the Vulkan CUDA buffer")
+            try:
+                capsule = receiver.open(self.image_width, self.image_height)
+                shared_frame = torch.utils.dlpack.from_dlpack(capsule)
+            except Exception as error:
+                raise VulkanCudaImportError(
+                    f"Vulkan CUDA buffer import failed: {error}"
+                ) from error
+            self._shared_frame = shared_frame
             self.vulkan_receiver = None
-            capsule = receiver.open(self.image_width, self.image_height)
-            self._shared_frame = torch.utils.dlpack.from_dlpack(capsule)
             self._cuda_read_finished = torch.cuda.Event()
             self.internal_type = ObservationTensorType.VULKAN_CUDA_DLPACK
             return

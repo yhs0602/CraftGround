@@ -1,8 +1,10 @@
 """Run explicitly with pytest on a machine that can launch the Minecraft client."""
 
+import ctypes
 import math
 import os
 import sys
+import threading
 
 import numpy as np
 import pytest
@@ -23,6 +25,112 @@ TRANSPORTS = [
         marks=pytest.mark.skipif(os.name != "posix", reason="POSIX shared memory"),
     ),
 ]
+
+
+def _enable_vulkan_feature(monkeypatch, feature):
+    options = os.environ.get("JAVA_TOOL_OPTIONS", "")
+    monkeypatch.setenv(
+        "JAVA_TOOL_OPTIONS", f"{options} -Dcraftground.{feature}=true".strip()
+    )
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or os.environ.get("CRAFTGROUND_TEST_CUDA") != "1",
+    reason="Opt-in CUDA test requires a Linux NVIDIA GPU",
+)
+@pytest.mark.parametrize("shared_memory", TRANSPORTS)
+def test_vulkan_cuda_import_failure_falls_back(shared_memory, monkeypatch):
+    import craftground.craftground_native as native
+
+    if os.environ.get("CRAFTGROUND_MC263_GRAPHICS_BACKEND", "VULKAN").upper() != "VULKAN":
+        pytest.skip("Fallback test requires Vulkan")
+    monkeypatch.setenv("CRAFTGROUND_MC263_GRAPHICS_BACKEND", "VULKAN")
+    monkeypatch.setenv("CRAFTGROUND_VULKAN_CUDA_DIRECT", "1")
+    _enable_vulkan_feature(monkeypatch, "enableCudaInterop")
+    env = craftground.make(
+        mc_version="26.3",
+        use_shared_memory=shared_memory,
+        initial_env_config=craftground.InitialEnvironmentConfig(
+            image_width=160,
+            image_height=120,
+            world_type=WorldType.SUPERFLAT,
+            render_distance=3,
+            screen_encoding_mode=ScreenEncodingMode.ZEROCOPY_TORCH,
+        ),
+        action_space_version=ActionSpaceVersion.V2_MINERL_HUMAN,
+    )
+    rejected_processes = []
+
+    def reject_import(*_):
+        rejected_processes.append(env.process)
+        raise RuntimeError("Injected Vulkan CUDA import failure")
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(native, "cuda_tensor_from_vulkan_buffer", reject_import)
+            obs, _ = env.reset()
+        (rejected_process,) = rejected_processes
+        assert rejected_process.poll() is not None
+        assert env.process is not rejected_process
+
+        stepped, *_ = env.step(no_op_v2())
+        restarted, _ = env.reset(options={"fast_reset": False})
+        for frame in (obs, stepped, restarted):
+            assert len(frame["full"].ipc_handle) == 68
+            assert not frame["full"].image
+            assert frame["rgb"].device.type == "cuda"
+            assert frame["rgb"].shape == (120, 160, 3)
+    finally:
+        env.close()
+
+
+def _step_with_pending_cuda_read(env, stream, action, next_action, monkeypatch):
+    import torch
+
+    callback_type = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+    launch_host_func = ctypes.CDLL("libcuda.so.1").cuLaunchHostFunc
+    launch_host_func.argtypes = [ctypes.c_void_p, callback_type, ctypes.c_void_p]
+    launch_host_func.restype = ctypes.c_int
+    release = threading.Event()
+
+    @callback_type
+    def block_stream(_):
+        release.wait(10)
+
+    try:
+        with torch.cuda.stream(stream):
+            assert launch_host_func(stream.cuda_stream, block_stream, None) == 0
+            previous_frame = env.step(action)[0]
+
+        read_finished = env.observation_converter._cuda_read_finished
+        synchronize = read_finished.synchronize
+        send_action = env.ipc.send_action
+        reference = None
+
+        # Release the stream when step reaches the fence, then let CUDA wait normally.
+        def unblock_and_synchronize():
+            assert not read_finished.query(), "Expected the earlier CUDA read to be pending"
+            release.set()
+            synchronize()
+
+        def send_after_read(*args, **kwargs):
+            nonlocal reference
+            assert read_finished.query(), (
+                "Sent the next action before the earlier CUDA read finished"
+            )
+            reference = previous_frame["rgb"].cpu().numpy()
+            return send_action(*args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(read_finished, "synchronize", unblock_and_synchronize)
+            patch.setattr(env.ipc, "send_action", send_after_read)
+            next_frame = env.step(next_action)[0]
+    finally:
+        release.set()
+        stream.synchronize()
+    assert reference is not None
+    np.testing.assert_array_equal(previous_frame["rgb"].cpu().numpy(), reference)
+    return previous_frame, next_frame
 
 
 @pytest.mark.parametrize("shared_memory", TRANSPORTS)
@@ -211,10 +319,7 @@ def test_block_interaction_and_frame_orientation(
         monkeypatch.setenv("CRAFTGROUND_MC263_GRAPHICS_BACKEND", backend)
         if backend == "VULKAN":
             flag = "enableMetalObjects" if tensor_device == "mps" else "enableCudaInterop"
-            options = os.environ.get("JAVA_TOOL_OPTIONS", "")
-            monkeypatch.setenv(
-                "JAVA_TOOL_OPTIONS", f"{options} -Dcraftground.{flag}=true".strip()
-            )
+            _enable_vulkan_feature(monkeypatch, flag)
 
     direct_cuda = (
         mode == ScreenEncodingMode.ZEROCOPY_TORCH
@@ -322,15 +427,18 @@ def test_block_interaction_and_frame_orientation(
             if direct_cuda:
                 import torch
 
-                # Issue the next action from another stream while retaining the
-                # first result. The prior frame must survive Vulkan's next write.
                 stream = torch.cuda.Stream(device=obs["rgb"].device)
+                # Warm up the stream's tensor allocator before blocking it.
                 with torch.cuda.stream(stream):
-                    obs = env.step(action)[0]
+                    env.step(no_op_v2())
+                env.step(no_op_v2())
+                reverse = dict(no_op_v2(), camera_yaw=-30)
+                obs, next_frame = _step_with_pending_cuda_read(
+                    env, stream, action, reverse, monkeypatch
+                )
                 assert obs["full"].ipc_handle == DIRECT_BUFFER_HANDLE
                 assert not obs["full"].image
-                env.step(dict(no_op_v2(), camera_yaw=-30))
-                stream.synchronize()
+                assert next_frame["full"].yaw == pytest.approx(yaw, abs=2)
             else:
                 obs = env.step(action)[0]
             assert (obs["full"].yaw - yaw + 180) % 360 - 180 == pytest.approx(30, abs=2)
