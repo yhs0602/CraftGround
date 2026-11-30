@@ -78,7 +78,8 @@ jobs:
         CIBW_SKIP: cp36-* cp37-* cp38-* cp313-macosx_* pp*
         CIBW_ARCHS_MACOS: "arm64"
         CIBW_PROJECT_REQUIRES_PYTHON: ">=3.9,<3.13"
-        CIBW_ENVIRONMENT_MACOS: PIP_FIND_LINKS="${{ runner.temp }}/runtime-wheels"
+        CIBW_BUILD_FRONTEND: "build[uv]"
+        CIBW_ENVIRONMENT_MACOS: UV_FIND_LINKS="${{ runner.temp }}/runtime-wheels"
         CIBW_TEST_COMMAND_MACOS: >-
           python -I -c "from craftground.craftground_native import IOSurfaceReceiver,
           mtl_tensor_from_cuda_mem_handle"
