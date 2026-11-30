@@ -18,11 +18,16 @@ permissions:
 
 jobs:
   smoke:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - name: Install the headless display and Mesa renderer
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglx-mesa0 libvulkan1 mesa-vulkan-drivers
@@ -30,7 +35,8 @@ jobs:
         with:
           pixi-version: v0.85.0
           locked: true
-      - name: Start each installed Minecraft runtime
+      - name: Start each installed Minecraft runtime on Linux
+        if: runner.os == 'Linux'
         env:
           GRADLE_USER_HOME: ${{ runner.temp }}/craftground-gradle
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -41,3 +47,11 @@ jobs:
           test -f "$driver"
           export VK_DRIVER_FILES="$driver"
           xvfb-run -a pixi run --locked smoke-multiversion
+      - name: Verify the native wheel and start each Minecraft runtime on Apple Silicon
+        if: runner.os == 'macOS'
+        env:
+          CRAFTGROUND_MC262_GRAPHICS_BACKEND: OPENGL
+          CRAFTGROUND_MC263_GRAPHICS_BACKEND: OPENGL
+        run: |
+          pixi run --locked python -c 'import craftground.craftground_native'
+          pixi run --locked smoke-multiversion

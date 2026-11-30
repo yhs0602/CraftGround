@@ -19,7 +19,7 @@ CraftGround supports Minecraft 1.21.0 (default), 26.2, and 26.3. The newer versi
 ---
 
 - [Installation](#installation)
-  - [Quick start (Pixi, Linux x86_64)](#quick-start-pixi-linux-x86_64)
+  - [Quick start (Pixi)](#quick-start-pixi)
   - [Quick start (conda / mamba)](#quick-start-conda--mamba)
   - [Quick start (Ubuntu based systems)](#quick-start-ubuntu-based-systems)
   - [Install development version](#install-development-version)
@@ -38,9 +38,13 @@ CraftGround supports Minecraft 1.21.0 (default), 26.2, and 26.3. The newer versi
 ---
 
 ## Installation
-### Quick start (Pixi, Linux x86_64)
+### Quick start (Pixi)
 
-With [Pixi](https://pixi.prefix.dev/latest/installation/) installed, run these commands from a CraftGround checkout.
+The Pixi environment supports Linux x86_64 and Apple Silicon Macs. On macOS,
+install the Xcode Command Line Tools with `xcode-select --install` to provide
+the compiler and SDK for the runtime's native build. With
+[Pixi](https://pixi.prefix.dev/latest/installation/) installed, run these commands
+from a CraftGround checkout.
 
 ```sh
 pixi install --locked
@@ -51,9 +55,10 @@ The environment includes the published CraftGround core, the 1.21 runtime from
 PyPI, and the 26.2 and 26.3 runtimes from the checkout. Choose a version in Python
 with `craftground.make(mc_version="1.21")`, `"26.2"`, or `"26.3"`.
 
-Use a working graphics display to launch Minecraft. On a headless Ubuntu host
-with Xvfb and Mesa's OpenGL and Vulkan drivers installed, check all three versions
-with the following command. Minecraft 26.3 uses Vulkan under Xvfb.
+Use a working graphics display to launch Minecraft. On a Mac with an active
+desktop session, run `pixi run --locked smoke-multiversion` to check all three
+versions. On a headless Ubuntu host with Xvfb and Mesa's OpenGL and Vulkan drivers
+installed, use the following command. Minecraft 26.3 uses Vulkan under Xvfb.
 
 ```sh
 LIBGL_ALWAYS_SOFTWARE=1 CRAFTGROUND_MC263_GRAPHICS_BACKEND=VULKAN \
