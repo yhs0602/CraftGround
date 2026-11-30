@@ -46,6 +46,9 @@ def findVcpkgRoot() {
 def sharedRoot = file('shared-java').isDirectory() ? projectDir : file('../..')
 def captureSources = new File(sharedRoot, 'shared-native/gl-capture')
 
+def runtimeJava = javaToolchains.launcherFor(java.toolchain)
+def runtimeJavaHome = runtimeJava.map { it.metadata.installationPath.asFile.absolutePath }
+
 tasks.register('configureCppProject', Exec) {
     def useConda = System.getenv('CRAFTGROUND_USE_CONDA')?.toBoolean() ?: false
     def os = org.gradle.internal.os.OperatingSystem.current()
@@ -75,7 +78,13 @@ tasks.register('configureCppProject', Exec) {
     commandLine cmakeArgs
 
     inputs.dir("src/main/cpp")
+    // FindJNI caches these paths. Refresh them when Gradle selects another JDK.
+    doFirst {
+        environment 'JAVA_HOME', runtimeJavaHome.get()
+        args '-UJAVA_*'
+    }
     inputs.dir(captureSources)
+    inputs.property('javaHome', runtimeJavaHome)
     outputs.files("CMakeCache.txt", "cmake_install.cmake")
     outputs.dir("CMakeFiles")
 }
@@ -85,6 +94,7 @@ tasks.register('compileCpp', Exec) {
     commandLine 'cmake', '--build', '.', '--config', 'Release', '--parallel', buildParallelism
     inputs.dir("src/main/cpp")
     inputs.dir(captureSources)
+    inputs.property('javaHome', runtimeJavaHome)
     def os = org.gradle.internal.os.OperatingSystem.current()
     if (os.isLinux()) {
         outputs.file("libnative-lib.so")
@@ -122,6 +132,7 @@ tasks.register('compileCpp', Exec) {
 }
 
 tasks.named('runClient').configure {
+    javaLauncher.set(runtimeJava)
     dependsOn compileCpp
 }
 

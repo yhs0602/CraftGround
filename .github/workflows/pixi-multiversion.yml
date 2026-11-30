@@ -1,0 +1,36 @@
+name: Pixi multi-version smoke test
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/pixi-multiversion.yml'
+      - 'pixi.toml'
+      - 'pixi.lock'
+      - 'minecraft/**'
+      - 'shared-java/**'
+      - 'shared-native/**'
+      - 'tests/python/native_integration/pixi_multiversion_smoke.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the headless display and Mesa renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglx-mesa0
+      - uses: prefix-dev/setup-pixi@v0.11.3
+        with:
+          pixi-version: v0.85.0
+          locked: true
+      - name: Start each installed Minecraft runtime
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/craftground-gradle
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: xvfb-run -a pixi run --locked smoke-multiversion

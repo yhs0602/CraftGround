@@ -19,6 +19,7 @@ CraftGround supports Minecraft 1.21.0 (default), 26.2, and 26.3. The newer versi
 ---
 
 - [Installation](#installation)
+  - [Quick start (Pixi, Linux x86_64)](#quick-start-pixi-linux-x86_64)
   - [Quick start (conda / mamba)](#quick-start-conda--mamba)
   - [Quick start (Ubuntu based systems)](#quick-start-ubuntu-based-systems)
   - [Install development version](#install-development-version)
@@ -37,6 +38,25 @@ CraftGround supports Minecraft 1.21.0 (default), 26.2, and 26.3. The newer versi
 ---
 
 ## Installation
+### Quick start (Pixi, Linux x86_64)
+
+With [Pixi](https://pixi.prefix.dev/latest/installation/) installed, run these commands from a CraftGround checkout.
+
+```sh
+pixi install --locked
+pixi run python
+```
+
+The environment includes the published CraftGround core, the 1.21 runtime from
+PyPI, and the 26.2 and 26.3 runtimes from the checkout. Choose a version in Python
+with `craftground.make(mc_version="1.21")`, `"26.2"`, or `"26.3"`.
+
+Use a working OpenGL display to launch Minecraft. On a headless host with Xvfb
+and Mesa installed, run `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a pixi run --locked smoke-multiversion`
+to check all three versions. First launch needs network access for Gradle and
+Minecraft downloads and can build native code. Gradle also downloads JDK 25 for
+26.2 and 26.3 when a matching JDK is unavailable.
+
 ### Quick start (conda / mamba)
 ```bash
 conda create -n my_experiment_env python=3.11
