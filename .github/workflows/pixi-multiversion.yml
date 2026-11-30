@@ -47,11 +47,21 @@ jobs:
           test -f "$driver"
           export VK_DRIVER_FILES="$driver"
           xvfb-run -a pixi run --locked smoke-multiversion
-      - name: Verify the native wheel and start each Minecraft runtime on Apple Silicon
+      # Full rendering on macOS requires a desktop session with working OpenGL.
+      - name: Verify the native wheel and compile each installed runtime on Apple Silicon
         if: runner.os == 'macOS'
-        env:
-          CRAFTGROUND_MC262_GRAPHICS_BACKEND: OPENGL
-          CRAFTGROUND_MC263_GRAPHICS_BACKEND: OPENGL
         run: |
-          pixi run --locked python -c 'import craftground.craftground_native'
-          pixi run --locked smoke-multiversion
+          pixi run --locked python - <<'PY'
+          import subprocess
+
+          import craftground.craftground_native
+          from craftground.environment.runtime_packages import resolve_runtime_env_path
+
+          for version in ("1.21", "26.2", "26.3"):
+              print(f"Building the Minecraft {version} native runtime", flush=True)
+              subprocess.run(
+                  ["bash", "gradlew", "--no-daemon", "compileCpp"],
+                  cwd=resolve_runtime_env_path(version),
+                  check=True,
+              )
+          PY
