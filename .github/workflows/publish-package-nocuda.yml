@@ -8,6 +8,7 @@ on:
       - '.github/workflows/publish-package-nocuda.yml'
       - 'CMakeLists.txt'
       - 'pyproject.toml'
+      - 'minecraft/mc121/**'
       - 'shared/native-ipc/**'
 
 env:
@@ -71,6 +72,9 @@ jobs:
         restore-keys: |
           ${{ runner.os }}-fetchcontent-gradle-
 
+    - name: Build the Minecraft 1.21 runtime for wheel tests
+      run: uv build --wheel minecraft/mc121 --out-dir "$RUNNER_TEMP/runtime-wheels"
+
     - name: Build wheels
       uses: pypa/cibuildwheel@v2.22.0
       env:
@@ -81,6 +85,8 @@ jobs:
           curl -LO https://download.pytorch.org/libtorch/cpu/libtorch-macos-arm64-2.5.1.zip &&
           unzip -q libtorch-macos-arm64-2.5.1.zip &&
           sudo mv libtorch /usr/local/libtorch
+        CIBW_BUILD_FRONTEND: "build[uv]"
+        CIBW_ENVIRONMENT_MACOS: UV_FIND_LINKS="${{ runner.temp }}/runtime-wheels"
         CIBW_TEST_COMMAND_MACOS: >-
           python -I -c "from craftground.craftground_native import IOSurfaceReceiver,
           mtl_tensor_from_cuda_mem_handle"

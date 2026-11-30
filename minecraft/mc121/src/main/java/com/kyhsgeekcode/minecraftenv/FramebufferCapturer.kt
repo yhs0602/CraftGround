@@ -28,7 +28,7 @@ object FramebufferCapturer {
         if (encodingMode == ZEROCOPY_TORCH || encodingMode == ZEROCOPY_JAX) {
             assert(textureWidth == targetSizeX && textureHeight == targetSizeY)
             return captureFramebufferZerocopyImpl(
-                frameBufferId,
+                textureId,
                 targetSizeX,
                 targetSizeY,
                 drawCursor,
@@ -105,14 +105,12 @@ object FramebufferCapturer {
     fun initializeZeroCopy(
         width: Int,
         height: Int,
-        colorAttachment: Int,
-        depthAttachment: Int,
         pythonPid: Int,
     ) {
         if (ipcHandle != ByteString.EMPTY) {
             return
         }
-        val result = initializeZerocopyImpl(width, height, colorAttachment, depthAttachment, pythonPid)
+        val result = initializeZerocopyImpl(width, height, pythonPid)
         if (result == null || result == ByteString.EMPTY) {
             println("FramebufferCapturer: ZeroCopy initialization failed")
             throw RuntimeException("ZeroCopy initialization failed")
@@ -123,13 +121,11 @@ object FramebufferCapturer {
     external fun initializeZerocopyImpl(
         width: Int,
         height: Int,
-        colorAttachment: Int,
-        depthAttachment: Int,
         pythonPid: Int,
     ): ByteString?
 
     external fun captureFramebufferZerocopyImpl(
-        frameBufferId: Int,
+        textureId: Int,
         targetSizeX: Int,
         targetSizeY: Int,
         drawCursor: Boolean,
