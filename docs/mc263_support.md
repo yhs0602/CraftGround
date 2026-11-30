@@ -59,6 +59,8 @@ On Linux with NVIDIA, build the core Python extension and the 26.3 runtime with 
 
 With the current CUDA-enabled Python extension on Linux, Vulkan copies RGB from the render target into a single device-local buffer that Python maps directly through CUDA. A private Unix socket transfers the file descriptor once per Minecraft process. This works with either observation transport. PyTorch still returns an independent RGB tensor and can retain earlier frames. Set `CRAFTGROUND_VULKAN_CUDA_DIRECT=0` before launching Python to select the earlier CUDA IPC capture path for comparison.
 
+With SDL's `offscreen` video driver, CraftGround skips window-image acquisition and renders observations directly from the game render target. SDL's Vulkan offscreen driver still needs a Vulkan headless surface implementation.
+
 On Ubuntu 24.04 with an RTX 6000 Ada and driver 580.196.07, both backends returned CUDA tensors with the expected colors, orientation, and response to a camera turn. The test checks depth before and after breaking a block, then repeats the scene after restarting Minecraft in the same Python environment.
 
 To run the installed-runtime checks from a checkout with pytest installed, use
