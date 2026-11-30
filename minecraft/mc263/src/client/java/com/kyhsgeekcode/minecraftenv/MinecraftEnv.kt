@@ -576,6 +576,7 @@ class MinecraftEnv : ClientModInitializer {
             // idempotent (guarded by ipcHandle), so this is a no-op on every later frame.
             VulkanZerocopy.initialize(
                 device,
+                colorTexture.format,
                 initialEnvironment.imageSizeX,
                 initialEnvironment.imageSizeY,
                 initialEnvironment.pythonPid,

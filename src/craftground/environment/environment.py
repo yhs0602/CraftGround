@@ -22,7 +22,7 @@ from .action_space import (
     declare_action_space,
     translate_action_to_v2,
 )
-from .observation_converter import ObservationConverter
+from .observation_converter import METAL_RGBA_ENV, ObservationConverter
 from .observation_space import declare_observation_space
 from .runtime_packages import resolve_runtime_env_path
 from .socket_ipc import SocketIPC
@@ -223,7 +223,7 @@ class CraftGroundEnvironment(gym.Env):
     def ensure_alive(self, fast_reset, extra_commands, seed: int):
         if self.is_alive:
             if fast_reset:
-                self.observation_converter.finish_cuda_read()
+                self.observation_converter.finish_shared_frame_read()
                 self.ipc.send_fastreset2(extra_commands)
                 return
             else:
@@ -263,6 +263,7 @@ class CraftGroundEnvironment(gym.Env):
             receiver = IOSurfaceReceiver()
             self.observation_converter.surface_receiver = receiver
             my_env["CRAFTGROUND_IOSURFACE_RECEIVER"] = str(receiver.name)
+            my_env.setdefault(METAL_RGBA_ENV, "1")
         my_env["PORT"] = str(self.ipc.port)
         my_env["CRAFTGROUND_CLEANUP_WORLD"] = str(int(self.cleanup_world))
         my_env["USE_SHARED_MEMORY"] = str(int(self.use_shared_memory))
@@ -395,7 +396,7 @@ class CraftGroundEnvironment(gym.Env):
         # send the action
         self.last_action = action
         with self.logger.profile("send_action_and_commands"):
-            self.observation_converter.finish_cuda_read()
+            self.observation_converter.finish_shared_frame_read()
             # Translate the action v1 to v2
             if self.action_space_version == ActionSpaceVersion.V1_MINEDOJO:
                 translated_action = translate_action_to_v2(action)

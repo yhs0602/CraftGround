@@ -2,6 +2,7 @@ package com.kyhsgeekcode.minecraftenv
 
 import com.google.protobuf.ByteString
 import com.kyhsgeekcode.minecraftenv.mixin.VulkanCommandEncoderAccessor
+import com.mojang.renderpearl.api.GpuFormat
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture
 import org.lwjgl.system.MemoryStack
@@ -9,6 +10,7 @@ import org.lwjgl.vulkan.EXTMetalObjects
 import org.lwjgl.vulkan.VK10
 import org.lwjgl.vulkan.VK12
 import org.lwjgl.vulkan.VkImageBlit
+import org.lwjgl.vulkan.VkImageCopy
 import org.lwjgl.vulkan.VkImageCreateInfo
 import org.lwjgl.vulkan.VkImportMetalIOSurfaceInfoEXT
 import org.lwjgl.vulkan.VkMemoryAllocateInfo
@@ -16,8 +18,8 @@ import org.lwjgl.vulkan.VkMemoryRequirements
 import org.lwjgl.vulkan.VkPhysicalDeviceMemoryProperties
 
 /**
- * Imports the IOSurface shared with Python when creating the Vulkan image. Blitting the
- * RGBA render target to BGRA gives the Metal tensor reader its expected channel order.
+ * Imports the IOSurface shared with Python when creating the Vulkan image. A Python reader
+ * that supports RGBA can consume an exact copy of the render target. Older readers use BGRA.
  * The frame fence in [Blaze3dCapture] completes before Python reads the surface.
  */
 object VulkanMetalZerocopy {
@@ -28,6 +30,9 @@ object VulkanMetalZerocopy {
     var ipcHandle: ByteString = ByteString.EMPTY
         private set
 
+    private val rgbaHandlePrefix = ByteString.copyFromUtf8("VKRG\u0001")
+    private val supportsRgba = System.getenv("CRAFTGROUND_VULKAN_METAL_RGBA") == "1"
+    private var rgba = false
     private var dstImage: Long = 0L
     private var dstMemory: Long = 0L
     private var ioSurfacePtr: Long = 0L
@@ -38,13 +43,15 @@ object VulkanMetalZerocopy {
      */
     fun initialize(
         device: VulkanDevice,
+        sourceFormat: GpuFormat,
         width: Int,
         height: Int,
         pythonPid: Int,
     ) {
         if (ipcHandle != ByteString.EMPTY) return
 
-        ioSurfacePtr = createSharedIOSurfaceImpl(width, height)
+        rgba = supportsRgba && sourceFormat == GpuFormat.RGBA8_UNORM
+        ioSurfacePtr = createSharedIOSurfaceImpl(width, height, rgba)
         check(ioSurfacePtr != 0L) { "VulkanMetalZerocopy: failed to create IOSurface" }
 
         val vkDevice = device.vkDevice()
@@ -62,7 +69,7 @@ object VulkanMetalZerocopy {
                     .`sType$Default`()
                     .pNext(importInfo.address())
                     .imageType(VK10.VK_IMAGE_TYPE_2D)
-                    .format(VK10.VK_FORMAT_B8G8R8A8_UNORM)
+                    .format(if (rgba) VK10.VK_FORMAT_R8G8B8A8_UNORM else VK10.VK_FORMAT_B8G8R8A8_UNORM)
                     .mipLevels(1)
                     .arrayLayers(1)
                     .samples(VK10.VK_SAMPLE_COUNT_1_BIT)
@@ -115,7 +122,7 @@ object VulkanMetalZerocopy {
         check(machPortHandle != null && machPortHandle != ByteString.EMPTY) {
             "VulkanMetalZerocopy: failed to create mach port"
         }
-        ipcHandle = machPortHandle
+        ipcHandle = if (rgba) rgbaHandlePrefix.concat(machPortHandle) else machPortHandle
     }
 
     // One-time UNDEFINED -> TRANSFER_DST_OPTIMAL transition, off the frame-critical path: a
@@ -173,7 +180,7 @@ object VulkanMetalZerocopy {
     }
 
     /**
-     * Records this frame's blit into the same command buffer MC's frame is building.
+     * Records this frame's copy into the same command buffer MC's frame is building.
      * Must be called from the same before-submit hook as [Blaze3dCapture.recordColorReadback],
      * before [Blaze3dCapture.armFence]. No CPU-side read follows - Python reads via the mach port
      * once the fence completes, same as it does for GL zerocopy.
@@ -187,23 +194,41 @@ object VulkanMetalZerocopy {
         val cmd = (device.createCommandEncoder() as VulkanCommandEncoderAccessor).invokeCommandBuffer()
 
         MemoryStack.stackPush().use { stack ->
-            val region =
-                VkImageBlit
-                    .calloc(1, stack)
-            region[0].srcSubresource().set(VK10.VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1)
-            region[0].dstSubresource().set(VK10.VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1)
-            region.srcOffsets(1).set(width, height, 1)
-            region.dstOffsets(1).set(width, height, 1)
+            if (rgba) {
+                check(colorTexture.format == GpuFormat.RGBA8_UNORM) {
+                    "Vulkan Metal render target format changed after IOSurface initialization"
+                }
+                val region = VkImageCopy.calloc(1, stack)
+                region[0].srcSubresource().set(VK10.VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1)
+                region[0].dstSubresource().set(VK10.VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1)
+                region.extent().set(width, height, 1)
+                VK10.vkCmdCopyImage(
+                    cmd,
+                    colorTexture.vkImage(),
+                    VK10.VK_IMAGE_LAYOUT_GENERAL,
+                    dstImage,
+                    VK10.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    region,
+                )
+            } else {
+                val region =
+                    VkImageBlit
+                        .calloc(1, stack)
+                region[0].srcSubresource().set(VK10.VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1)
+                region[0].dstSubresource().set(VK10.VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1)
+                region.srcOffsets(1).set(width, height, 1)
+                region.dstOffsets(1).set(width, height, 1)
 
-            VK12.vkCmdBlitImage(
-                cmd,
-                colorTexture.vkImage(),
-                VK10.VK_IMAGE_LAYOUT_GENERAL,
-                dstImage,
-                VK10.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                region,
-                VK10.VK_FILTER_NEAREST,
-            )
+                VK12.vkCmdBlitImage(
+                    cmd,
+                    colorTexture.vkImage(),
+                    VK10.VK_IMAGE_LAYOUT_GENERAL,
+                    dstImage,
+                    VK10.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    region,
+                    VK10.VK_FILTER_NEAREST,
+                )
+            }
             // Full pipeline barrier, same coverage as VulkanCommandEncoder.memoryBarrier's private
             // instance overload - makes the write visible before this submission's fence signals,
             // which is what Blaze3dCapture.armFence()/awaitPendingFence() then waits on.
@@ -240,6 +265,7 @@ object VulkanMetalZerocopy {
     private external fun createSharedIOSurfaceImpl(
         width: Int,
         height: Int,
+        rgba: Boolean,
     ): Long
 
     private external fun createMachPortForIOSurfaceImpl(

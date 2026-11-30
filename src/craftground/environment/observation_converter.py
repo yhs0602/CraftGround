@@ -19,12 +19,18 @@ from .vulkan_cuda import (
 )
 
 
+# The runtime sends a tagged Mach port only if the Python launcher advertises RGBA support.
+METAL_RGBA_ENV = "CRAFTGROUND_VULKAN_METAL_RGBA"
+METAL_RGBA_HANDLE_PREFIX = b"VKRG\x01"
+
+
 class ObservationTensorType(Enum):
     NONE = 0
     CUDA_DLPACK = 1
     APPLE_TENSOR = 2
     JAX_NP = 3
     VULKAN_CUDA_DLPACK = 4
+    APPLE_RGBA_TENSOR = 5
 
 
 if TYPE_CHECKING:
@@ -67,6 +73,7 @@ class ObservationConverter:
         self.surface_receiver = None
         self.vulkan_receiver: Optional[VulkanCudaBufferReceiver] = None
         self._cuda_read_finished = None
+        self._metal_read_finished = None
         self._shared_frame = None
         self.image_width = image_width
         self.image_height = image_height
@@ -100,15 +107,18 @@ class ObservationConverter:
                     "To use JAX encoding mode, please install the craftground[jax] package."
                 )
 
-    def finish_cuda_read(self) -> None:
+    def finish_shared_frame_read(self) -> None:
         if self._cuda_read_finished is not None:
             self._cuda_read_finished.synchronize()
+        if self._metal_read_finished is not None:
+            self._metal_read_finished.synchronize()
 
     def release_shared_frame(self) -> None:
         try:
-            self.finish_cuda_read()
+            self.finish_shared_frame_read()
         finally:
             self._cuda_read_finished = None
+            self._metal_read_finished = None
             self.surface_receiver = None
             if self.vulkan_receiver is not None:
                 self.vulkan_receiver.close()
@@ -151,6 +161,9 @@ class ObservationConverter:
                 snapshot = self._shared_frame[:, :, :3].flip(0)
             else:
                 snapshot = self._shared_frame.clone()
+                if self._metal_read_finished is not None:
+                    # Only the clone reads IOSurface. The remaining work uses private storage.
+                    self._metal_read_finished.record()
 
             if self._cuda_read_finished is not None:
                 import torch
@@ -163,7 +176,7 @@ class ObservationConverter:
             if direct_vulkan:
                 rgb = snapshot
             elif self.internal_type == ObservationTensorType.APPLE_TENSOR:
-                rgb = snapshot[:, :, [2, 1, 0]].flip(0)
+                rgb = snapshot[:, :, :3].flip((0, 2))
             else:
                 rgb = snapshot[:, :, :3].flip(0)
             if self.output_type == ScreenEncodingMode.ZEROCOPY_JAX:
@@ -303,6 +316,11 @@ class ObservationConverter:
         if self.vulkan_receiver is not None:
             self.vulkan_receiver.close()
             self.vulkan_receiver = None
+        metal_rgba = len(ipc_handle) == len(METAL_RGBA_HANDLE_PREFIX) + 4 and (
+            ipc_handle.startswith(METAL_RGBA_HANDLE_PREFIX)
+        )
+        if metal_rgba:
+            ipc_handle = ipc_handle[len(METAL_RGBA_HANDLE_PREFIX) :]
         if len(ipc_handle) == 4:
             mach_port = int.from_bytes(ipc_handle, byteorder="little", signed=False)
             print_with_time(f"{mach_port=}")
@@ -318,8 +336,12 @@ class ObservationConverter:
             print(rgb_array_or_tensor.dtype)
             print(rgb_array_or_tensor.device)
             self._shared_frame = rgb_array_or_tensor
-            # drop alpha, flip y axis, and clone
-            self.internal_type = ObservationTensorType.APPLE_TENSOR
+            self._metal_read_finished = torch.mps.Event(enable_timing=False)
+            self.internal_type = (
+                ObservationTensorType.APPLE_RGBA_TENSOR
+                if metal_rgba
+                else ObservationTensorType.APPLE_TENSOR
+            )
         else:
             cuda_dl_tensor = mtl_tensor_from_cuda_mem_handle(
                 ipc_handle,

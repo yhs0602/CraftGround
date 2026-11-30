@@ -118,7 +118,14 @@ def test_start_communication(mock_socket, socket_ipc):
         minecraft_version="26.3",
         render_backend="opengl",
     ).SerializeToString()
-    mock_sock.recv.side_effect = [struct.pack("<I", len(ack)), ack]
+    chunks = iter((struct.pack("<I", len(ack)), ack))
+
+    def receive(target):
+        chunk = next(chunks)
+        target[:len(chunk)] = chunk
+        return len(chunk)
+
+    mock_sock.recv_into.side_effect = receive
 
     socket_ipc.start_communication(threading.Event())
 
@@ -129,14 +136,14 @@ def test_start_communication(mock_socket, socket_ipc):
 def test_silent_handshake_propagates_timeout(socket_ipc):
     socket_ipc.sock = MagicMock()
     socket_ipc.sock.gettimeout.return_value = 30
-    socket_ipc.sock.recv.side_effect = [
+    socket_ipc.sock.recv_into.side_effect = [
         socket.timeout("silent peer"),
         AssertionError("handshake read retried after timeout"),
     ]
     socket_ipc.buffered_socket = BufferedSocket(socket_ipc.sock)
     with pytest.raises(socket.timeout, match="silent peer"):
         socket_ipc._read_handshake_ack()
-    socket_ipc.sock.recv.assert_called_once()
+    socket_ipc.sock.recv_into.assert_called_once()
     socket_ipc.sock.settimeout.assert_called_with(30)
 
 
@@ -199,3 +206,34 @@ def test_connect_server(mock_socket, socket_ipc):
     event.set()
 
     assert socket_ipc.sock is not None
+
+
+def test_large_observation_survives_fragmented_reads_and_timeout(socket_ipc):
+    depth = [1.0, 0.125, 0.5, 0.0] * (1920 * 1080 // 4)
+    payload = ObservationSpaceMessage(depth=depth).SerializeToString()
+    next_payload = ObservationSpaceMessage(yaw=30).SerializeToString()
+    stream = memoryview(
+        struct.pack("<I", len(payload)) + payload
+        + struct.pack("<I", len(next_payload)) + next_payload
+    )
+    offset = 0
+    timed_out = False
+
+    def receive(target):
+        nonlocal offset, timed_out
+        if offset > 4 and not timed_out:
+            timed_out = True
+            raise socket.timeout
+        count = min(len(target), len(stream) - offset, 8191)
+        target[:count] = stream[offset:offset + count]
+        offset += count
+        return count
+
+    socket_ipc.sock = MagicMock()
+    socket_ipc.sock.recv_into.side_effect = receive
+    reader = socket_ipc.buffered_socket = BufferedSocket(socket_ipc.sock)
+
+    assert socket_ipc.read_observation().SerializeToString() == payload
+    assert socket_ipc.read_observation().SerializeToString() == next_payload
+    assert timed_out
+    assert reader.read(4) == b""

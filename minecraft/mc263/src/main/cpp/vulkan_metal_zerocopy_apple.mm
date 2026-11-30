@@ -10,8 +10,11 @@
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_kyhsgeekcode_minecraftenv_VulkanMetalZerocopy_createSharedIOSurfaceImpl(
-    JNIEnv *env, jobject thiz, jint width, jint height
+    JNIEnv *env, jobject thiz, jint width, jint height, jboolean rgba
 ) {
+    if (rgba) {
+        return reinterpret_cast<jlong>(createSharedIOSurface(width, height));
+    }
     NSDictionary *attributes = @{
         (id)kIOSurfaceWidth : @(width),
         (id)kIOSurfaceHeight : @(height),
