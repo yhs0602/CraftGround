@@ -32,7 +32,7 @@ craftground-runtime-mc263 = { path = "minecraft/mc263" }
 torch = { version = "*", index = "https://download.pytorch.org/whl/cpu" }
 
 [target.osx-arm64.pypi-dependencies]
-# The published macOS extension links against the libraries shipped by PyTorch 2.5.1.
+# The published 2.8.0 core wheel still uses the LibTorch 2.5.1 ABI.
 torch = "==2.5.1"
 
 [activation]

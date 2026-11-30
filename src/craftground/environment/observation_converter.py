@@ -1,15 +1,16 @@
 from enum import Enum
 import io
+import sys
 from typing import TYPE_CHECKING, Optional, Tuple, Union
 
 from ..csv_logger import CsvLogger
 
 from ..environment.action_space import ActionSpaceVersion
 from ..font import get_font
-from ..print_with_time import print_with_time
 from ..proto.observation_space_pb2 import ObservationSpaceMessage
 from ..screen_encoding_modes import ScreenEncodingMode
 import numpy as np
+from packaging.version import Version
 from PIL import Image, ImageDraw
 
 from .vulkan_cuda import (
@@ -90,6 +91,18 @@ class ObservationConverter:
             ScreenEncodingMode.ZEROCOPY_TORCH, ScreenEncodingMode.ZEROCOPY_JAX
         ):
             raise ValueError("Zero-copy capture does not support binocular vision")
+        if sys.platform == "darwin" and output_type in (
+            ScreenEncodingMode.ZEROCOPY_TORCH,
+            ScreenEncodingMode.ZEROCOPY_JAX,
+        ):
+            import torch
+
+            if Version(torch.__version__) < Version("2.9"):
+                raise RuntimeError(
+                    "macOS zero-copy capture requires PyTorch >= 2.9 for Metal "
+                    f"DLPack import (installed: {torch.__version__}). "
+                    "Upgrade PyTorch or use RAW or PNG capture."
+                )
         if output_type == ScreenEncodingMode.ZEROCOPY_TORCH:
             try:
                 from ..craftground_native import initialize_from_mach_port  # type: ignore
@@ -323,19 +336,18 @@ class ObservationConverter:
             ipc_handle = ipc_handle[len(METAL_RGBA_HANDLE_PREFIX) :]
         if len(ipc_handle) == 4:
             mach_port = int.from_bytes(ipc_handle, byteorder="little", signed=False)
-            print_with_time(f"{mach_port=}")
-            if self.surface_receiver is not None and self.surface_receiver.name == mach_port:
-                apple_dl_tensor = self.surface_receiver.open(self.image_width, self.image_height)
+            if (
+                self.surface_receiver is not None
+                and self.surface_receiver.name == mach_port
+            ):
+                capsule = self.surface_receiver.open(self.image_width, self.image_height)
             else:
-                apple_dl_tensor = initialize_from_mach_port(mach_port, self.image_width, self.image_height)
-            if apple_dl_tensor is None:
+                capsule = initialize_from_mach_port(
+                    mach_port, self.image_width, self.image_height
+                )
+            if capsule is None:
                 raise ValueError(f"Failed to initialize from mach port {mach_port}.")
-            # image_tensor = torch.utils.dlpack.from_dlpack(apple_dl_tensor)
-            rgb_array_or_tensor = apple_dl_tensor
-            print(rgb_array_or_tensor.shape)
-            print(rgb_array_or_tensor.dtype)
-            print(rgb_array_or_tensor.device)
-            self._shared_frame = rgb_array_or_tensor
+            self._shared_frame = torch.utils.dlpack.from_dlpack(capsule)
             self._metal_read_finished = torch.mps.Event(enable_timing=False)
             self.internal_type = (
                 ObservationTensorType.APPLE_RGBA_TENSOR

@@ -1,23 +1,12 @@
-#include <CoreGraphics/CoreGraphics.h>
 #include <IOSurface/IOSurface.h>
 #import <Metal/Metal.h>
-#define GL_SILENCE_DEPRECATION
 #include <pybind11/pybind11.h>
 namespace py = pybind11;
-#include "dlpack.h"
 #include "ipc_apple.h"
+#include "ipc_dlpack.h"
 #include "iosurface_message.h"
-#include <OpenGL/OpenGL.h>
-#include <OpenGL/gl.h>
-#include <iostream>
 #include <stdexcept>
 #include <string>
-#include <vector>
-
-// Sad news: PyTorch does not support from_dlpack for Metal tensors.
-// Therefore, we should create a OpenCL dlpack tensor from the IOSurface.
-// However OpenCL is not supported in PyTorch!
-// Use custom dlpack tensor for now.
 
 IOSurfaceRef getIOSurfaceFromMachPort(mach_port_t machPort) {
     mach_port_type_t portType;
@@ -38,75 +27,30 @@ IOSurfaceRef getIOSurfaceFromMachPort(mach_port_t machPort) {
     return ioSurface;
 }
 
-/*
-Unused
-id<MTLTexture> createMetalTextureFromIOSurface(
-    id<MTLDevice> device, IOSurfaceRef ioSurface, int width, int height
-) {
-    MTLTextureDescriptor *descriptor = [[MTLTextureDescriptor alloc] init];
-    descriptor.pixelFormat = MTLPixelFormatRGBA8Unorm;
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
-
-    id<MTLTexture> texture = [device newTextureWithDescriptor:descriptor
-                                                    iosurface:ioSurface
-                                                        plane:0];
-    return texture;
-}
-*/
-
-static void deleteDLManagedTensor(DLManagedTensor *self) {
-    // Balances the CFBridgingRetain(mtlBuffer) in createDLPackTensorMetal;
-    // without this, every DLPack tensor leaked the retained MTLBuffer.
-    if (self->dl_tensor.data) {
-        CFBridgingRelease(self->dl_tensor.data);
+namespace {
+struct MetalDLPackTensor {
+    MetalDLPackTensor(id<MTLBuffer> buffer, int width, int height, size_t pitch)
+        : buffer(buffer), shape{height, width, 4},
+          strides{static_cast<int64_t>(pitch), 4, 1} {
+        tensor.dl_tensor.data = (__bridge void *)buffer;
+        tensor.dl_tensor.device = {kDLMetal, 0};
+        tensor.dl_tensor.ndim = 3;
+        tensor.dl_tensor.dtype = {kDLUInt, 8, 1};
+        tensor.dl_tensor.shape = shape;
+        tensor.dl_tensor.strides = strides;
+        tensor.manager_ctx = this;
+        tensor.deleter = [](DLManagedTensor *managed) {
+            delete static_cast<MetalDLPackTensor *>(managed->manager_ctx);
+        };
     }
-    free(self->dl_tensor.shape);
-    free(self->dl_tensor.strides);
-    free(self);
-}
 
-static DLManagedTensor *createDLPackTensorMetal(
-    id<MTLBuffer> mtlBuffer, size_t width, size_t height, size_t bytesPerRow
-) {
-    DLManagedTensor *tensor =
-        (DLManagedTensor *)malloc(sizeof(DLManagedTensor));
-
-    tensor->dl_tensor.data = (void *)CFBridgingRetain(mtlBuffer);
-    tensor->dl_tensor.ndim = 3; // H x W x C
-    tensor->dl_tensor.shape = (int64_t *)malloc(3 * sizeof(int64_t));
-    tensor->dl_tensor.shape[0] = height;
-    tensor->dl_tensor.shape[1] = width;
-    tensor->dl_tensor.shape[2] = 4; // RGBA
-    // IOSurface can pad each row beyond width * bytesPerElement for GPU
-    // alignment, so strides must be explicit -- NULL implies tight packing
-    // derived from shape alone, which silently mismatches the real memory
-    // layout whenever bytesPerRow != width * 4.
-    tensor->dl_tensor.strides = (int64_t *)malloc(3 * sizeof(int64_t));
-    tensor->dl_tensor.strides[0] = (int64_t)bytesPerRow; // dtype is 1 byte
-    tensor->dl_tensor.strides[1] = 4;
-    tensor->dl_tensor.strides[2] = 1;
-    tensor->dl_tensor.byte_offset = 0;
-
-    tensor->dl_tensor.dtype =
-        (DLDataType){kDLUInt, 8, 1}; // Unsigned 8-bit integer
-    tensor->dl_tensor.device = (DLDevice){kDLMetal, 0}; // metal gpu
-
-    // IOSurfaceIncrementUseCount(ioSurface);
-    // avoid crash
-    // CFRetain(ioSurface);
-    // Set memory deleter
-    tensor->deleter = [](DLManagedTensor *self) {
-        // IOSurfaceDecrementUseCount(ioSurface);
-        deleteDLManagedTensor(self);
-    };
-    return tensor;
-}
-
-#if USE_CUSTOM_DL_PACK_TENSOR
-PyObject *torchTensorFromDLPack(DLManagedTensor *dlMTensor);
-#endif
+    // The buffer's deallocator owns the IOSurface reference.
+    id<MTLBuffer> buffer;
+    int64_t shape[3];
+    int64_t strides[3];
+    DLManagedTensor tensor{};
+};
+} // namespace
 
 py::object
 mtl_tensor_from_mach_port(unsigned int machPort, int width, int height) {
@@ -121,58 +65,37 @@ mtl_tensor_from_mach_port(unsigned int machPort, int width, int height) {
         throw std::runtime_error("Failed to create Metal device");
     }
 
-    // Calculate the length of the buffer
-    size_t iosurface_width = IOSurfaceGetWidth(ioSurface);
-    size_t iosurface_height = IOSurfaceGetHeight(ioSurface);
-    assert(iosurface_width == width);
-    assert(iosurface_height == height);
     size_t bytesPerRow = IOSurfaceGetBytesPerRow(ioSurface);
+    if (width <= 0 || height <= 0 ||
+        IOSurfaceGetWidth(ioSurface) != static_cast<size_t>(width) ||
+        IOSurfaceGetHeight(ioSurface) != static_cast<size_t>(height) ||
+        IOSurfaceGetBytesPerElement(ioSurface) != 4 ||
+        bytesPerRow < static_cast<size_t>(width) * 4 ||
+        bytesPerRow > IOSurfaceGetAllocSize(ioSurface) / height) {
+        CFRelease(ioSurface);
+        throw std::runtime_error(
+            "IOSurface layout does not match the observation"
+        );
+    }
     size_t length = bytesPerRow * height;
 
-    // Create a Metal buffer from the IOSurface
-    // todo: lock / unlock / copy?
     id<MTLBuffer> mtlBuffer = [device
         newBufferWithBytesNoCopy:IOSurfaceGetBaseAddress(ioSurface)
                           length:length
-                         options:
-                             MTLResourceStorageModeShared // MTLResourceStorageModePrivate
+                         options:MTLResourceStorageModeShared
                      deallocator:^(void *_Nonnull pointer, NSUInteger length) {
                        CFRelease(ioSurface);
                      }];
 
     if (!mtlBuffer) {
         CFRelease(ioSurface);
-        throw std::runtime_error("Failed to create Metal buffer from IOSurface"
+        throw std::runtime_error(
+            "Failed to create Metal buffer from IOSurface"
         );
     }
 
-    DLManagedTensor *tensor =
-        createDLPackTensorMetal(mtlBuffer, width, height, bytesPerRow);
-
-#if USE_CUSTOM_DL_PACK_TENSOR
-    return py::reinterpret_steal<py::object>(torchTensorFromDLPack(tensor));
-#else
-    return py::reinterpret_steal<py::object>(PyCapsule_New(
-        tensor,
-        "dltensor",
-        [](PyObject *capsule) {
-            // If a DLPack consumer already renamed the capsule to
-            // "used_dltensor", ownership (and the deleter call) was
-            // transferred to it -- calling the deleter again here would be a
-            // double-free. PyCapsule_GetPointer fails on a name mismatch and
-            // returns NULL, so without this check `tensor` would be NULL and
-            // the deleter call below would segfault.
-            if (!PyCapsule_IsValid(capsule, "dltensor")) {
-                return;
-            }
-            DLManagedTensor *tensor =
-                (DLManagedTensor *)PyCapsule_GetPointer(capsule, "dltensor");
-            if (tensor) {
-                tensor->deleter(tensor);
-            }
-        }
-    ));
-#endif
+    auto *tensor = new MetalDLPackTensor(mtlBuffer, width, height, bytesPerRow);
+    return to_dlpack_capsule(&tensor->tensor);
 }
 
 namespace {

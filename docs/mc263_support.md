@@ -17,16 +17,7 @@ From a checkout with the Python native-extension build dependencies installed, r
 python -m pip install ./minecraft/mc263 '.[mc263]'
 ```
 
-For a macOS source build, the core Python extension also needs LibTorch. The release workflow uses LibTorch 2.5.1. With Python 3.11 and the matching PyTorch installed in the active environment, CMake can use its headers and libraries directly.
-
-```sh
-python -m pip install 'torch==2.5.1'
-export CMAKE_ARGS="-DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DTorch_DIR=$(python -c 'import torch; print(torch.utils.cmake_prefix_path)')/Torch"
-# Newer Apple Clang versions diagnose a specialization in the LibTorch 2.5.1 headers.
-CXXFLAGS="-Wno-invalid-specialization" python -m pip install ./minecraft/mc263 '.[mc263]'
-```
-
-When installing locally built wheels, put both the core and runtime wheels in the same directory and use `python -m pip install --find-links ./dist 'craftground[mc263]==2.8.0'`.
+For locally built wheels, put both the core and runtime wheels in the same directory and run `python -m pip install --find-links ./dist 'craftground[mc263]==2.8.1'`.
 
 ## Running an episode
 
@@ -53,7 +44,7 @@ On Apple Silicon and Linux with an NVIDIA RTX 6000 Ada, the integration test exe
 
 The same suite targets a poplar plank, breaks it with a Python action, and confirms by raycast that the wall behind it is now visible. It checks the change in depth against the known distances to both surfaces and uses four colors on the wall to check RAW and PNG orientation at 319 × 181.
 
-Apple Silicon also supports `ScreenEncodingMode.ZEROCOPY_TORCH` on Vulkan. Set `CRAFTGROUND_MC263_GRAPHICS_BACKEND=VULKAN` and add `-Dcraftground.enableMetalObjects=true` to `JAVA_TOOL_OPTIONS`. macOS may ask for administrator authorization when Minecraft shares its IOSurface with Python. When both Python and the 26.3 runtime support RGBA IOSurface capture, Vulkan copies the render target into a matching shared image and PyTorch materializes an independent RGB frame. Set `CRAFTGROUND_VULKAN_METAL_RGBA=0` to use the BGRA capture path. The live test checks colors, orientation, and retained MPS frames across camera turns and a runtime restart. With JAX installed, select `ScreenEncodingMode.ZEROCOPY_JAX` to capture through the same IOSurface. Python copies the frame to CPU if JAX cannot import the MPS tensor.
+Apple Silicon supports `ScreenEncodingMode.ZEROCOPY_TORCH` on Vulkan with PyTorch 2.9 or newer. PyTorch 2.9 added [Metal DLPack import](https://github.com/pytorch/pytorch/releases/tag/v2.9.0) and requires Python 3.10 or newer and macOS 14 or newer for MPS. The PyTorch version requirement applies to Metal capture via both `ZEROCOPY_TORCH` and `ZEROCOPY_JAX`. Set `CRAFTGROUND_MC263_GRAPHICS_BACKEND=VULKAN` and add `-Dcraftground.enableMetalObjects=true` to `JAVA_TOOL_OPTIONS`. macOS may ask for administrator authorization when Minecraft shares its IOSurface with Python. When both Python and the 26.3 runtime support RGBA IOSurface capture, Vulkan copies the render target into a matching shared image and PyTorch materializes an independent RGB frame. Set `CRAFTGROUND_VULKAN_METAL_RGBA=0` to use the BGRA capture path. The live test checks colors, orientation, and retained MPS frames across camera turns and a runtime restart. With JAX installed, select `ScreenEncodingMode.ZEROCOPY_JAX` to capture through the same IOSurface. Python copies the frame to CPU if JAX cannot import the MPS tensor.
 
 On Linux with NVIDIA, build the core Python extension and the 26.3 runtime with the CUDA toolkit available to CMake, and install a CUDA-enabled PyTorch. Select `ScreenEncodingMode.ZEROCOPY_TORCH`. OpenGL shares its color texture through CUDA. For Vulkan, add `-Dcraftground.enableCudaInterop=true` to `JAVA_TOOL_OPTIONS` before starting Python. [26.2 GPU interop design](26_2_vulkan_capture.md)
 
