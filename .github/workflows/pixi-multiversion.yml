@@ -6,6 +6,7 @@ on:
       - '.github/workflows/pixi-multiversion.yml'
       - 'pixi.toml'
       - 'pixi.lock'
+      - 'tools/pixi/activate.sh'
       - 'minecraft/**'
       - 'shared-java/**'
       - 'shared-native/**'

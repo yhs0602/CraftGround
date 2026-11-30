@@ -27,8 +27,10 @@ torch = { version = "*", index = "https://download.pytorch.org/whl/cpu" }
 craftground-runtime-mc262 = { path = "minecraft/mc262" }
 craftground-runtime-mc263 = { path = "minecraft/mc263" }
 
+[activation]
+scripts = ["tools/pixi/activate.sh"]
+
 [activation.env]
-CRAFTGROUND_USE_CONDA = "true"
 CMAKE_GENERATOR = "Ninja"
 
 [tasks]
