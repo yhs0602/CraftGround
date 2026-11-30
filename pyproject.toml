@@ -31,7 +31,7 @@ dependencies = [
   "psutil",
   "packaging",
   "torch",
-  "craftground-runtime-mc121>=0.1.1",
+  "craftground-runtime-mc121>=0.1.2",
 ]
 
 [project.optional-dependencies]

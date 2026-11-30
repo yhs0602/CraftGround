@@ -519,8 +519,6 @@ class MinecraftEnv :
             FramebufferCapturer.initializeZeroCopy(
                 initialEnvironment.imageSizeX,
                 initialEnvironment.imageSizeY,
-                client.framebuffer.colorAttachment,
-                client.framebuffer.depthAttachment,
                 initialEnvironment.pythonPid,
             )
             csvLogger.log("Initialized zerocopy")

@@ -255,15 +255,21 @@ class CraftGroundEnvironment(gym.Env):
         self.ipc.remove_orphan_java_processes()
         # Prepare command
         my_env = os.environ.copy()
-        if sys.platform == "darwin" and self.mc_version == "26.3" and self.encoding_mode in (
-            ScreenEncodingMode.ZEROCOPY_TORCH, ScreenEncodingMode.ZEROCOPY_JAX
+        if (
+            sys.platform == "darwin"
+            and self.mc_version in ("1.21", "26.3")
+            and self.encoding_mode in (
+                ScreenEncodingMode.ZEROCOPY_TORCH,
+                ScreenEncodingMode.ZEROCOPY_JAX,
+            )
         ):
             from ..craftground_native import IOSurfaceReceiver
 
             receiver = IOSurfaceReceiver()
             self.observation_converter.surface_receiver = receiver
             my_env["CRAFTGROUND_IOSURFACE_RECEIVER"] = str(receiver.name)
-            my_env.setdefault(METAL_RGBA_ENV, "1")
+            if self.mc_version == "26.3":
+                my_env.setdefault(METAL_RGBA_ENV, "1")
         my_env["PORT"] = str(self.ipc.port)
         my_env["CRAFTGROUND_CLEANUP_WORLD"] = str(int(self.cleanup_world))
         my_env["USE_SHARED_MEMORY"] = str(int(self.use_shared_memory))

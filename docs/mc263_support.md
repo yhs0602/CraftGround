@@ -14,7 +14,7 @@ Use a full JDK 25 and set `JAVA_HOME` to that JDK so CMake can find the JNI head
 From a checkout with the Python native-extension build dependencies installed, run
 
 ```sh
-python -m pip install ./minecraft/mc263 '.[mc263]'
+python -m pip install ./minecraft/mc121 ./minecraft/mc263 '.[mc263]'
 ```
 
 For locally built wheels, put both the core and runtime wheels in the same directory and run `python -m pip install --find-links ./dist 'craftground[mc263]==2.8.1'`.

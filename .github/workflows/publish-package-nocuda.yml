@@ -8,6 +8,7 @@ on:
       - '.github/workflows/publish-package-nocuda.yml'
       - 'CMakeLists.txt'
       - 'pyproject.toml'
+      - 'minecraft/mc121/**'
       - 'shared/native-ipc/**'
 
 env:
@@ -68,12 +69,16 @@ jobs:
         restore-keys: |
           ${{ runner.os }}-fetchcontent-gradle-
 
+    - name: Build the Minecraft 1.21 runtime for wheel tests
+      run: uv build --wheel minecraft/mc121 --out-dir "$RUNNER_TEMP/runtime-wheels"
+
     - name: Build wheels
       uses: pypa/cibuildwheel@v2.22.0
       env:
         CIBW_SKIP: cp36-* cp37-* cp38-* cp313-macosx_* pp*
         CIBW_ARCHS_MACOS: "arm64"
         CIBW_PROJECT_REQUIRES_PYTHON: ">=3.9,<3.13"
+        CIBW_ENVIRONMENT_MACOS: PIP_FIND_LINKS="${{ runner.temp }}/runtime-wheels"
         CIBW_TEST_COMMAND_MACOS: >-
           python -I -c "from craftground.craftground_native import IOSurfaceReceiver,
           mtl_tensor_from_cuda_mem_handle"
