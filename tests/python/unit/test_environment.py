@@ -1,7 +1,9 @@
+import os
 import signal
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import MagicMock, patch
 
@@ -222,3 +224,62 @@ def test_terminate_environment(mock_kill, mock_getpgid, environment):
 
     mock_getpgid.assert_called_with(1234)
     mock_kill.assert_called_with(-1234, signal.SIGKILL)
+
+
+# Mimics Gradle: the client starts a daemon in a new session, which starts Minecraft.
+_GRADLE_LIKE = """
+import subprocess, sys, time
+subprocess.Popen(
+    [sys.executable, "-c", "import subprocess, sys, time; "
+     "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); time.sleep(60)"],
+    start_new_session=True,
+)
+time.sleep(60)
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Uses POSIX sessions")
+def test_terminate_stops_processes_outside_the_client_group(environment):
+    from craftground.environment.environment import _descendants
+
+    client = subprocess.Popen([sys.executable, "-c", _GRADLE_LIKE], start_new_session=True)
+    environment.process = client
+    deadline = time.monotonic() + 10
+    while len(runtime := _descendants(client.pid)) < 2:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    try:
+        assert os.getpgid(runtime[0].pid) != os.getpgid(client.pid)
+        environment._runtime_processes = runtime
+
+        environment.terminate()
+
+        assert client.poll() is not None
+        assert not any(proc.is_running() for proc in runtime)
+    finally:
+        for proc in runtime:
+            if proc.is_running():
+                proc.kill()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Uses POSIX signals")
+def test_stop_processes_kills_processes_that_ignore_sigterm():
+    import psutil
+
+    from craftground.environment.environment import _stop_processes
+
+    stubborn = subprocess.Popen(
+        [sys.executable, "-c",
+         "import signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+         "print(flush=True); time.sleep(60)"],
+        stdout=subprocess.PIPE,
+    )
+    stubborn.stdout.readline()
+    log = MagicMock()
+
+    process = psutil.Process(stubborn.pid)
+
+    _stop_processes([process], log, timeout=0.5)
+
+    assert not process.is_running()
+    log.assert_called_once_with(f"Killing runtime process {stubborn.pid} after SIGTERM")

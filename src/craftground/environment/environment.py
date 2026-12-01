@@ -11,6 +11,7 @@ import weakref
 
 import gymnasium as gym
 import numpy as np
+import psutil
 from gymnasium.core import ActType, RenderFrame
 
 from ..proto.observation_space_pb2 import ObservationSpaceMessage
@@ -49,6 +50,30 @@ class TypedObservation(TypedDict):
     rgb: Union[np.ndarray, torch.Tensor]
     pov_2: Union[np.ndarray, torch.Tensor]
     rgb_2: Union[np.ndarray, torch.Tensor]
+
+
+def _descendants(pid: int) -> List[psutil.Process]:
+    try:
+        return psutil.Process(pid).children(recursive=True)
+    except psutil.Error:
+        return []
+
+
+def _stop_processes(processes: List[psutil.Process], log, timeout: float = 10) -> None:
+    alive = [proc for proc in processes if proc.is_running()]
+    for proc in alive:
+        try:
+            proc.terminate()
+        except psutil.Error:
+            pass
+    _, alive = psutil.wait_procs(alive, timeout=timeout)
+    for proc in alive:
+        log(f"Killing runtime process {proc.pid} after SIGTERM")
+        try:
+            proc.kill()
+        except psutil.Error:
+            pass
+    psutil.wait_procs(alive, timeout=5)
 
 
 class CraftGroundEnvironment(gym.Env):
@@ -113,6 +138,7 @@ class CraftGroundEnvironment(gym.Env):
         self.queued_commands = []
 
         self.process = None
+        self._runtime_processes: List[psutil.Process] = []
         self._vulkan_cuda_direct_disabled = False
         self.use_shared_memory = use_shared_memory
         if env_path is None:
@@ -346,6 +372,8 @@ class CraftGroundEnvironment(gym.Env):
             ).start()
 
             self.ipc.start_communication(self.server_event)
+            # Gradle runs Minecraft under a daemon in another process group.
+            self._runtime_processes = _descendants(self.process.pid)
         except BaseException:
             # No action is valid until the runtime acknowledges the handshake.
             try:
@@ -469,6 +497,11 @@ class CraftGroundEnvironment(gym.Env):
             wait_for_exit = False
 
         p = self.process
+        runtime_processes = {proc.pid: proc for proc in self._runtime_processes}
+        self._runtime_processes = []
+        if p and p.poll() is None:
+            for proc in _descendants(p.pid):
+                runtime_processes.setdefault(proc.pid, proc)
         if not p:
             if self.use_shared_memory:
                 self.ipc.destroy()
@@ -539,6 +572,8 @@ class CraftGroundEnvironment(gym.Env):
             self.process = None
             if self.use_shared_memory:
                 self.ipc.destroy()
+            # Killing the Gradle client's group leaves its daemon and Minecraft running.
+            _stop_processes(list(runtime_processes.values()), self.logger.log)
             self.logger.log("Terminated the java process")
 
     @staticmethod
