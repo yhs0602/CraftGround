@@ -9,7 +9,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 
-add_subdirectory(pybind11)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/pybind11/CMakeLists.txt")
+    add_subdirectory(pybind11)
+else()
+    # Source builds without the submodule use pybind11 from the build requirements.
+    find_package(pybind11 CONFIG REQUIRED)
+endif()
 
 find_package(CUDAToolkit QUIET)
 if(CUDAToolkit_FOUND)
