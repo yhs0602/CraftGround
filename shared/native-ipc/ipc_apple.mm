@@ -97,6 +97,65 @@ mtl_tensor_from_mach_port(unsigned int machPort, int width, int height) {
     return to_dlpack_capsule(&tensor->tensor);
 }
 
+static DLTensor &unconsumed_metal_tensor(py::capsule &capsule) {
+    if (std::string(capsule.name() ? capsule.name() : "") != "dltensor") {
+        throw std::runtime_error("Metal frame capsule was already consumed");
+    }
+    auto *managed = capsule.get_pointer<DLManagedTensor>();
+    if (!managed || managed->dl_tensor.device.device_type != kDLMetal ||
+        managed->dl_tensor.ndim != 3 || !managed->dl_tensor.strides) {
+        throw std::runtime_error("Expected a Metal DLPack frame capsule");
+    }
+    return managed->dl_tensor;
+}
+
+int64_t metal_frame_row_pitch(py::capsule capsule) {
+    return unconsumed_metal_tensor(capsule).strides[0];
+}
+
+void copy_metal_frame_to_buffer(
+    py::capsule capsule, uintptr_t destination, size_t nbytes
+) {
+    id<MTLBuffer> source =
+        (__bridge id<MTLBuffer>)unconsumed_metal_tensor(capsule).data;
+    // PyTorch MPS storage pointers are id<MTLBuffer> handles. PyTorch 2.9
+    // exports the same pointer as kDLMetal DLPack data.
+    id object = (__bridge id)reinterpret_cast<void *>(destination);
+    if (!object || ![object conformsToProtocol:@protocol(MTLBuffer)]) {
+        throw std::runtime_error("Destination is not a Metal buffer");
+    }
+    id<MTLBuffer> target = (id<MTLBuffer>)object;
+    if (target.device != source.device) {
+        throw std::runtime_error("Source and destination use different GPUs");
+    }
+    if (nbytes == 0 || source.length < nbytes || target.length < nbytes) {
+        throw std::runtime_error("Metal frame copy exceeds a buffer length");
+    }
+
+    static id<MTLDevice> queueDevice = nil;
+    static id<MTLCommandQueue> queue = nil;
+    if (queueDevice != source.device) {
+        queue = [source.device newCommandQueue];
+        queueDevice = source.device;
+    }
+    id<MTLCommandBuffer> commands = [queue commandBuffer];
+    id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
+    [blit copyFromBuffer:source
+             sourceOffset:0
+                 toBuffer:target
+        destinationOffset:0
+                     size:nbytes];
+    [blit endEncoding];
+    [commands commit];
+    {
+        py::gil_scoped_release release;
+        [commands waitUntilCompleted];
+    }
+    if (commands.status != MTLCommandBufferStatusCompleted) {
+        throw std::runtime_error("Metal frame copy failed");
+    }
+}
+
 namespace {
 class IOSurfaceReceiver {
   public:

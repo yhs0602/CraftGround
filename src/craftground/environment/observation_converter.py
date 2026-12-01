@@ -57,6 +57,11 @@ else:
 ImageOutputType = Union[np.ndarray, "TorchArrayType", "JaxArrayType"]
 
 
+def imports_metal_dlpack(torch_version: str) -> bool:
+    # PyTorch 2.9 added kDLMetal import (pytorch/pytorch#158888).
+    return Version(torch_version).release[:2] >= (2, 9)
+
+
 class ObservationConverter:
     def __init__(
         self,
@@ -75,6 +80,8 @@ class ObservationConverter:
         self.vulkan_receiver: Optional[VulkanCudaBufferReceiver] = None
         self._cuda_read_finished = None
         self._metal_read_finished = None
+        self._metal_frame_capsule = None
+        self._metal_row_pitch = 0
         self._shared_frame = None
         self.image_width = image_width
         self.image_height = image_height
@@ -97,10 +104,10 @@ class ObservationConverter:
         ):
             import torch
 
-            if Version(torch.__version__) < Version("2.9"):
+            if Version(torch.__version__).release < (2, 0):
                 raise RuntimeError(
-                    "macOS zero-copy capture requires PyTorch >= 2.9 for Metal "
-                    f"DLPack import (installed: {torch.__version__}). "
+                    "macOS zero-copy capture requires PyTorch >= 2.0 with MPS "
+                    f"(installed: {torch.__version__}). "
                     "Upgrade PyTorch or use RAW or PNG capture."
                 )
         if output_type == ScreenEncodingMode.ZEROCOPY_TORCH:
@@ -132,6 +139,7 @@ class ObservationConverter:
         finally:
             self._cuda_read_finished = None
             self._metal_read_finished = None
+            self._metal_frame_capsule = None
             self.surface_receiver = None
             if self.vulkan_receiver is not None:
                 self.vulkan_receiver.close()
@@ -172,6 +180,8 @@ class ObservationConverter:
             if direct_vulkan:
                 # flip() materializes a snapshot of the shared Vulkan buffer.
                 snapshot = self._shared_frame[:, :, :3].flip(0)
+            elif self._metal_frame_capsule is not None:
+                snapshot = self._copy_metal_frame()
             else:
                 snapshot = self._shared_frame.clone()
                 if self._metal_read_finished is not None:
@@ -347,8 +357,14 @@ class ObservationConverter:
                 )
             if capsule is None:
                 raise ValueError(f"Failed to initialize from mach port {mach_port}.")
-            self._shared_frame = torch.utils.dlpack.from_dlpack(capsule)
-            self._metal_read_finished = torch.mps.Event(enable_timing=False)
+            if imports_metal_dlpack(torch.__version__):
+                self._shared_frame = torch.utils.dlpack.from_dlpack(capsule)
+                self._metal_read_finished = torch.mps.Event(enable_timing=False)
+            else:
+                from ..craftground_native import metal_frame_row_pitch  # type: ignore
+
+                self._metal_row_pitch = metal_frame_row_pitch(capsule)
+                self._metal_frame_capsule = capsule
             self.internal_type = (
                 ObservationTensorType.APPLE_RGBA_TENSOR
                 if metal_rgba
@@ -372,3 +388,23 @@ class ObservationConverter:
             self.internal_type = ObservationTensorType.CUDA_DLPACK
 
     initialize_jax_zerocopy = initialize_zerocopy
+
+    def _copy_metal_frame(self):
+        """Copies the IOSurface into an MPS tensor for PyTorch < 2.9.
+
+        These releases cannot import Metal DLPack, but their MPS storage
+        pointer is the tensor's MTLBuffer, so Metal fills it without LibTorch.
+        """
+        import torch
+        import torch.mps
+        from ..craftground_native import copy_metal_frame_to_buffer  # type: ignore
+
+        pitch = self._metal_row_pitch
+        nbytes = pitch * self.image_height
+        buffer = torch.empty(nbytes, dtype=torch.uint8, device="mps")
+        # The MPS allocator may return memory that queued MPS work still uses.
+        torch.mps.synchronize()
+        copy_metal_frame_to_buffer(
+            self._metal_frame_capsule, buffer.untyped_storage().data_ptr(), nbytes
+        )
+        return buffer.as_strided((self.image_height, self.image_width, 4), (pitch, 4, 1))

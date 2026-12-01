@@ -92,6 +92,8 @@ PYBIND11_MODULE(craftground_native, m) {
     m.doc() = "Craftground Native Module";
 #ifdef __APPLE__
     register_iosurface_receiver(m);
+    m.def("metal_frame_row_pitch", &metal_frame_row_pitch);
+    m.def("copy_metal_frame_to_buffer", &copy_metal_frame_to_buffer);
 #endif
     m.def("initialize_from_mach_port", &initialize_from_mach_port);
     m.def("mtl_tensor_from_cuda_mem_handle", &mtl_tensor_from_cuda_mem_handle);
