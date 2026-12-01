@@ -120,7 +120,7 @@ void copy_metal_frame_to_buffer(
         (__bridge id<MTLBuffer>)unconsumed_metal_tensor(capsule).data;
     // PyTorch MPS storage pointers are id<MTLBuffer> handles. PyTorch 2.9
     // exports the same pointer as kDLMetal DLPack data.
-    id object = (__bridge id)reinterpret_cast<void *>(destination);
+    id object = (__bridge id) reinterpret_cast<void *>(destination);
     if (!object || ![object conformsToProtocol:@protocol(MTLBuffer)]) {
         throw std::runtime_error("Destination is not a Metal buffer");
     }
