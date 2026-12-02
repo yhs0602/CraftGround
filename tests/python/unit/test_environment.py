@@ -1,7 +1,9 @@
+import os
 import signal
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import MagicMock, patch
 
@@ -209,9 +211,10 @@ def test_close_environment(mock_close, environment):
     mock_close.assert_called()
 
 
+@patch("craftground.environment.environment._descendants", return_value=[])
 @patch("os.getpgid")
 @patch("os.killpg")
-def test_terminate_environment(mock_kill, mock_getpgid, environment):
+def test_terminate_environment(mock_kill, mock_getpgid, mock_descendants, environment):
     environment.process = MagicMock()
     environment.process.poll.return_value = None
     environment.process.pid = 1234
@@ -222,3 +225,92 @@ def test_terminate_environment(mock_kill, mock_getpgid, environment):
 
     mock_getpgid.assert_called_with(1234)
     mock_kill.assert_called_with(-1234, signal.SIGKILL)
+
+
+def _stopped(proc) -> bool:
+    # A stopped process reparented to an init that does not reap stays a zombie.
+    import psutil
+
+    try:
+        return not proc.is_running() or proc.status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return True
+
+
+# Mimics Gradle: the client starts a daemon in a new session, which starts Minecraft.
+_GRADLE_LIKE = """
+import subprocess, sys, time
+subprocess.Popen(
+    [sys.executable, "-c", "import subprocess, sys, time; "
+     "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); time.sleep(60)"],
+    start_new_session=True,
+)
+time.sleep(60)
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Uses POSIX sessions")
+def test_terminate_stops_processes_outside_the_client_group(environment):
+    from craftground.environment.environment import _descendants
+
+    client = subprocess.Popen([sys.executable, "-c", _GRADLE_LIKE], start_new_session=True)
+    environment.process = client
+    deadline = time.monotonic() + 10
+    while len(runtime := _descendants(client.pid)) < 2:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    try:
+        assert os.getpgid(runtime[0].pid) != os.getpgid(client.pid)
+        environment._runtime_processes = runtime
+
+        environment.terminate()
+
+        assert client.poll() is not None
+        assert all(_stopped(proc) for proc in runtime)
+    finally:
+        for proc in runtime:
+            if not _stopped(proc):
+                proc.kill()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Uses POSIX signals")
+def test_restart_stops_runtime_that_outlived_its_client(environment):
+    import psutil
+
+    runtime = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        environment._runtime_processes = [psutil.Process(runtime.pid)]
+        environment.ipc = MagicMock()
+        environment.ipc.remove_orphan_java_processes.side_effect = RuntimeError("stop here")
+
+        with pytest.raises(RuntimeError, match="stop here"):
+            environment.start_server(seed=0)
+
+        assert runtime.poll() is not None
+        assert environment._runtime_processes == []
+    finally:
+        if runtime.poll() is None:
+            runtime.kill()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Uses POSIX signals")
+def test_stop_processes_kills_processes_that_ignore_sigterm():
+    import psutil
+
+    from craftground.environment.environment import _stop_processes
+
+    stubborn = subprocess.Popen(
+        [sys.executable, "-c",
+         "import signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+         "print(flush=True); time.sleep(60)"],
+        stdout=subprocess.PIPE,
+    )
+    stubborn.stdout.readline()
+    log = MagicMock()
+
+    process = psutil.Process(stubborn.pid)
+
+    _stop_processes([process], log, timeout=0.5)
+
+    assert _stopped(process)
+    log.assert_called_once_with(f"Killing runtime process {stubborn.pid} after SIGTERM")

@@ -17,6 +17,12 @@ internal class TickSynchronizer {
     @Volatile
     private var isServerTickCompleted = false // 서버 틱 완료 여부
 
+    init {
+        // On SIGTERM, Minecraft's shutdown hook joins the server thread. Release it so the
+        // integrated server can stop instead of waiting for an action that never arrives.
+        Runtime.getRuntime().addShutdownHook(Thread(::terminate, "CraftGround tick release"))
+    }
+
     // 클라이언트에서 액션 적용 후 호출
     fun notifyServerTickStart() {
         lock.lock()
