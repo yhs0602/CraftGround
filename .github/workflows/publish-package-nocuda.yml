@@ -25,9 +25,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-13 is an intel runner, macos-14 is apple silicon; macos-13/14 make corrupt zip.
-        # macos-15 pinned explicitly (not macos-latest): macos-latest is migrating to macos-26,
-        # whose Xcode/libc++ breaks the libtorch 2.5.1 build (is_arithmetic specialization error).
         # ubuntu and windows are intentionally excluded: publish-package-cuda-linux.yml and
         # publish-package-cuda-windows.yml already build the only Linux/Windows wheels (CUDA
         # support is opt-in at runtime), so building them again here would produce same-named
@@ -81,15 +78,24 @@ jobs:
         CIBW_SKIP: cp36-* cp37-* cp38-* cp313-macosx_* pp*
         CIBW_ARCHS_MACOS: "arm64"
         CIBW_PROJECT_REQUIRES_PYTHON: ">=3.9,<3.13"
-        CIBW_BEFORE_ALL_MACOS: >
-          curl -LO https://download.pytorch.org/libtorch/cpu/libtorch-macos-arm64-2.5.1.zip &&
-          unzip -q libtorch-macos-arm64-2.5.1.zip &&
-          sudo mv libtorch /usr/local/libtorch
         CIBW_BUILD_FRONTEND: "build[uv]"
         CIBW_ENVIRONMENT_MACOS: UV_FIND_LINKS="${{ runner.temp }}/runtime-wheels"
         CIBW_TEST_COMMAND_MACOS: >-
           python -I -c "from craftground.craftground_native import IOSurfaceReceiver,
           mtl_tensor_from_cuda_mem_handle"
+
+    - name: Verify the macOS wheel has no PyTorch library dependency
+      run: |
+        for wheel in wheelhouse/*.whl; do
+          extension=$(unzip -Z1 "$wheel" | sed -n '/^craftground\/craftground_native.*\.so$/p')
+          test -n "$extension"
+          unzip -p "$wheel" "$extension" > "$RUNNER_TEMP/craftground_native.so"
+          dependencies=$(otool -L "$RUNNER_TEMP/craftground_native.so")
+          echo "$dependencies"
+          if grep -Eq 'lib(torch|c10)' <<< "$dependencies"; then
+            exit 1
+          fi
+        done
 
     - name: Require the Python 3.12 arm64 wheel
       run: |

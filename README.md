@@ -42,7 +42,7 @@ CraftGround supports Minecraft 1.21.0 (default), 26.2, and 26.3. The newer versi
 
 The Pixi environment supports Linux x86_64 and Apple Silicon Macs. On macOS,
 install the Xcode Command Line Tools with `xcode-select --install` to provide
-the compiler and SDK for the runtime's native build. With
+the compiler and SDK for the native builds. With
 [Pixi](https://pixi.prefix.dev/latest/installation/) installed, run these commands
 from a CraftGround checkout.
 
@@ -51,8 +51,8 @@ pixi install --locked
 pixi run python
 ```
 
-The environment installs the CraftGround core (currently 2.8.0) and the 1.21
-runtime from PyPI, plus the 26.2 and 26.3 runtimes from the checkout. Choose a
+The environment builds the CraftGround core and the 26.2 and 26.3 runtimes from
+the checkout, and installs the 1.21 runtime and PyTorch from PyPI. Choose a
 version in Python with `craftground.make(mc_version="1.21")`, `"26.2"`, or `"26.3"`.
 
 Use a working graphics display to launch Minecraft. On a Mac with an active
@@ -90,6 +90,15 @@ pip3 install --upgrade pip
 pip3 install cmake # You need latest cmake, not the one provided by apt-get
 pip3 install craftground
 ```
+
+### Zero-copy observations
+`ScreenEncodingMode.ZEROCOPY_TORCH` and `ZEROCOPY_JAX` keep each frame on the GPU.
+On Apple Silicon they work with any PyTorch 2.x that provides MPS, so you can keep
+the PyTorch version your project already uses. PyTorch 2.9 and newer import the
+frame through Metal DLPack. Older 2.x releases receive it through a Metal copy on
+the GPU. `RAW` and `PNG` work with any PyTorch. On Linux, zero-copy uses CUDA and
+needs a CUDA-enabled PyTorch. See
+[Minecraft 26.3 support](docs/mc263_support.md) for the Vulkan settings.
 
 ### Windows Setup
 #### Resolve Windows Path Length Limitation

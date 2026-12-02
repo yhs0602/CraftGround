@@ -1,5 +1,4 @@
 #include <iostream>
-#include <memory>
 #include <pybind11/pybind11.h>
 #include "ipc.h"
 #define MACRO_STRINGIFY(x) #x
@@ -19,30 +18,10 @@ py::capsule mtl_tensor_from_cuda_mem_handle(
 
 #elif HAS_CUDA
 #include "ipc_cuda.h"
+#include "ipc_dlpack.h"
 py::object
 initialize_from_mach_port(unsigned int machPort, int width, int height) {
     return py::none();
-}
-
-static py::capsule to_dlpack_capsule(DLManagedTensor *tensor) {
-    // Keep ownership until PyCapsule_New succeeds.
-    std::unique_ptr<DLManagedTensor, void (*)(DLManagedTensor *)> owner(
-        tensor, tensor->deleter
-    );
-    auto capsule = py::capsule(tensor, "dltensor", [](PyObject *capsule) {
-        // A DLPack consumer renames the capsule when it takes ownership.
-        if (!PyCapsule_IsValid(capsule, "dltensor")) {
-            return;
-        }
-        auto *managed_tensor = static_cast<DLManagedTensor *>(
-            PyCapsule_GetPointer(capsule, "dltensor")
-        );
-        if (managed_tensor && managed_tensor->deleter) {
-            managed_tensor->deleter(managed_tensor);
-        }
-    });
-    owner.release();
-    return capsule;
 }
 
 py::capsule mtl_tensor_from_cuda_mem_handle(
@@ -113,6 +92,8 @@ PYBIND11_MODULE(craftground_native, m) {
     m.doc() = "Craftground Native Module";
 #ifdef __APPLE__
     register_iosurface_receiver(m);
+    m.def("metal_frame_row_pitch", &metal_frame_row_pitch);
+    m.def("copy_metal_frame_to_buffer", &copy_metal_frame_to_buffer);
 #endif
     m.def("initialize_from_mach_port", &initialize_from_mach_port);
     m.def("mtl_tensor_from_cuda_mem_handle", &mtl_tensor_from_cuda_mem_handle);

@@ -18,13 +18,10 @@ libgl-devel = "*"
 libglx-devel = "*"
 libopengl-devel = "*"
 
-[pypi-options]
-# Always use the published native core wheel.
-no-build = ["craftground"]
-
 [pypi-dependencies]
-craftground = { version = "==2.8.0", extras = ["mc262", "mc263"] }
-# Use the checked-out runtime sources so the Gradle and JNI changes can be tested before release.
+# Build the core and the newer runtimes from the checkout so their changes can be tested before release.
+# The core links no LibTorch, so any PyTorch 2.x works with it.
+craftground = { path = ".", extras = ["mc262", "mc263"] }
 craftground-runtime-mc262 = { path = "minecraft/mc262" }
 craftground-runtime-mc263 = { path = "minecraft/mc263" }
 
@@ -32,8 +29,7 @@ craftground-runtime-mc263 = { path = "minecraft/mc263" }
 torch = { version = "*", index = "https://download.pytorch.org/whl/cpu" }
 
 [target.osx-arm64.pypi-dependencies]
-# The published macOS extension links against the libraries shipped by PyTorch 2.5.1.
-torch = "==2.5.1"
+torch = "*"
 
 [activation]
 scripts = ["tools/pixi/activate.sh"]

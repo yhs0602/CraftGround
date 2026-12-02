@@ -23,19 +23,6 @@ target_include_directories(
     ${Python3_INCLUDE_DIRS}
 )
 
-if(APPLE)
-    set(CMAKE_PREFIX_PATH "/usr/local/libtorch")
-    find_package(Torch QUIET)
-    if(Torch_FOUND)
-        message(STATUS "Torch is available")
-        add_definitions(-DHAS_TORCH)
-    else()
-        message(STATUS "Torch is not available in APPLE")
-    endif()
-else()
-    message(STATUS "Torch is not available")
-endif()
-
 # Set up platform-specific logic
 set(
     LINK_LIBRARIES
@@ -44,37 +31,15 @@ set(
     craftground
 )
 
-if(UNIX)
-    if(APPLE)
-        # macOS
-        message(STATUS "Detected macOS")
-        list(APPEND LINK_LIBRARIES
-            "-lobjc"
-            "-framework Metal"
-            "-framework CoreGraphics"
-            "-framework IOSurface"
-            "-framework Foundation"
-        )
-        if(Torch_FOUND)
-            set(LIBTORCH_DIR ${CMAKE_SOURCE_DIR}/shared/native-ipc/libtorch)
-            # target_link_libraries(test_ipc PRIVATE
-            #     ${LIBTORCH_DIR}/libtorch_cpu_minimal.a
-            #     ${LIBTORCH_DIR}/libc10.a
-            # )
-            list(APPEND LINK_LIBRARIES "${TORCH_LIBRARIES}")
-        endif()
+if(UNIX AND NOT APPLE)
+    message(STATUS "Detected Ubuntu Linux")
+    if(CUDAToolkit_FOUND)
+        message(STATUS "CUDA is available in Ubuntu")
+        target_include_directories(test_ipc PRIVATE ${CUDAToolkit_INCLUDE_DIRS})
+        list(APPEND LINK_LIBRARIES CUDA::cudart CUDA::cudart_static rt)
     else()
-        # Ubuntu Linux
-        message(STATUS "Detected Ubuntu Linux")
-        if(CUDAToolkit_FOUND)
-            # Ubuntu with CUDA
-            message(STATUS "CUDA is available in Ubuntu")
-            target_include_directories(test_ipc PRIVATE ${CUDAToolkit_INCLUDE_DIRS})
-            list(APPEND LINK_LIBRARIES CUDA::cudart CUDA::cudart_static rt)
-        else()
-            # Ubuntu without CUDA
-            list(APPEND LINK_LIBRARIES rt)
-        endif()
+        message(STATUS "CUDA is not available in Ubuntu")
+        list(APPEND LINK_LIBRARIES rt)
     endif()
 elseif(WIN32)
     # Windows
