@@ -7,9 +7,9 @@
 // and vertex-array objects in this directory pick the legacy path only when the
 // current context cannot compile GLSL 1.30+.
 inline bool isLegacyGLSLContext() {
-    const char *version = reinterpret_cast<const char *>(
-        glGetString(GL_SHADING_LANGUAGE_VERSION)
-    );
+    const char *version =
+        reinterpret_cast<const char *>(glGetString(GL_SHADING_LANGUAGE_VERSION)
+        );
     int major = 0;
     int minor = 0;
     if (version == nullptr || sscanf(version, "%d.%d", &major, &minor) != 2) {
