@@ -277,6 +277,9 @@ class CraftGroundEnvironment(gym.Env):
         self.start_server(seed=seed)
 
     def start_server(self, seed: int):
+        # Minecraft can outlive its Gradle client; stop it before starting another.
+        _stop_processes(self._runtime_processes, self.logger.log)
+        self._runtime_processes = []
         # Remove orphan java processes
         self.ipc.remove_orphan_java_processes()
         # Prepare command

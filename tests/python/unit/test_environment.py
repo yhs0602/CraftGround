@@ -211,9 +211,10 @@ def test_close_environment(mock_close, environment):
     mock_close.assert_called()
 
 
+@patch("craftground.environment.environment._descendants", return_value=[])
 @patch("os.getpgid")
 @patch("os.killpg")
-def test_terminate_environment(mock_kill, mock_getpgid, environment):
+def test_terminate_environment(mock_kill, mock_getpgid, mock_descendants, environment):
     environment.process = MagicMock()
     environment.process.poll.return_value = None
     environment.process.pid = 1234
@@ -224,6 +225,16 @@ def test_terminate_environment(mock_kill, mock_getpgid, environment):
 
     mock_getpgid.assert_called_with(1234)
     mock_kill.assert_called_with(-1234, signal.SIGKILL)
+
+
+def _stopped(proc) -> bool:
+    # A stopped process reparented to an init that does not reap stays a zombie.
+    import psutil
+
+    try:
+        return not proc.is_running() or proc.status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return True
 
 
 # Mimics Gradle: the client starts a daemon in a new session, which starts Minecraft.
@@ -255,11 +266,31 @@ def test_terminate_stops_processes_outside_the_client_group(environment):
         environment.terminate()
 
         assert client.poll() is not None
-        assert not any(proc.is_running() for proc in runtime)
+        assert all(_stopped(proc) for proc in runtime)
     finally:
         for proc in runtime:
-            if proc.is_running():
+            if not _stopped(proc):
                 proc.kill()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Uses POSIX signals")
+def test_restart_stops_runtime_that_outlived_its_client(environment):
+    import psutil
+
+    runtime = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        environment._runtime_processes = [psutil.Process(runtime.pid)]
+        environment.ipc = MagicMock()
+        environment.ipc.remove_orphan_java_processes.side_effect = RuntimeError("stop here")
+
+        with pytest.raises(RuntimeError, match="stop here"):
+            environment.start_server(seed=0)
+
+        assert runtime.poll() is not None
+        assert environment._runtime_processes == []
+    finally:
+        if runtime.poll() is None:
+            runtime.kill()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Uses POSIX signals")
@@ -281,5 +312,5 @@ def test_stop_processes_kills_processes_that_ignore_sigterm():
 
     _stop_processes([process], log, timeout=0.5)
 
-    assert not process.is_running()
+    assert _stopped(process)
     log.assert_called_once_with(f"Killing runtime process {stubborn.pid} after SIGTERM")
