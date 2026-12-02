@@ -20,7 +20,7 @@ keywords = ["minecraft", "reinforcement learning", "environment"]
 license = {file = "LICENSE"}
 name = "craftground"
 readme = "README.md"
-version = "2.8.2"
+version = "2.9.0"
 
 dependencies = [
   "gymnasium",
@@ -31,16 +31,16 @@ dependencies = [
   "psutil",
   "packaging",
   "torch",
-  "craftground-runtime-mc121>=0.1.2",
+  "craftground-runtime-mc121>=0.1.3",
 ]
 
 [project.optional-dependencies]
 mc262 = [
-  "craftground-runtime-mc262>=0.1.1",
+  "craftground-runtime-mc262>=0.1.3",
 ]
 
 mc263 = [
-  "craftground-runtime-mc263",
+  "craftground-runtime-mc263>=0.1.2",
 ]
 
 test = [

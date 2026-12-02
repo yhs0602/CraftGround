@@ -19,9 +19,10 @@ libglx-devel = "*"
 libopengl-devel = "*"
 
 [pypi-dependencies]
-# Build the core and the newer runtimes from the checkout so their changes can be tested before release.
+# Build the core and every runtime from the checkout so their changes can be tested before release.
 # The core links no LibTorch, so any PyTorch 2.x works with it.
 craftground = { path = ".", extras = ["mc262", "mc263"] }
+craftground-runtime-mc121 = { path = "minecraft/mc121" }
 craftground-runtime-mc262 = { path = "minecraft/mc262" }
 craftground-runtime-mc263 = { path = "minecraft/mc263" }
 
