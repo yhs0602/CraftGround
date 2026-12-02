@@ -286,7 +286,7 @@ class CraftGroundEnvironment(gym.Env):
         my_env = os.environ.copy()
         if (
             sys.platform == "darwin"
-            and self.mc_version in ("1.21", "26.3")
+            and self.mc_version in ("1.16.5", "1.21", "26.3")
             and self.encoding_mode in (
                 ScreenEncodingMode.ZEROCOPY_TORCH,
                 ScreenEncodingMode.ZEROCOPY_JAX,

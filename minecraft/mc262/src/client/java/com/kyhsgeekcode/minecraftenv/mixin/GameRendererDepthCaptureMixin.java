@@ -21,11 +21,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * 26.2 port of mc121's depth-capture mixin (docs/26_2_phase2_plan.md W3, depth path).
  *
  * <p>The injection point is load-bearing and is the reason this can't ride along with the color
- * capture in RenderMixin. GameRenderer.render() calls {@code
- * CommandEncoder.clearDepthTexture(mainRenderTarget().getDepthTexture(), 0.0)} immediately after
- * the level pass and before the GUI pass, so by the time the frame reaches {@code
- * CommandEncoder.submit()} - where color is captured - the world depth is already gone. Depth has
- * to be read while it still exists, right after renderLevel().
+ * capture in RenderMixin. GameRenderer.renderLevel() calls {@code
+ * CommandEncoder.clearDepthTexture(mainRenderTarget().getDepthTexture(), 0.0)} right after {@code
+ * LevelRenderer.render()} and before drawing the hand, and render() clears it again before the GUI
+ * pass. Depth has to be read right after LevelRenderer.render(), while the world depth still
+ * exists; capturing after renderLevel() returns reads only the cleared value.
  *
  * <p>mc121 wrapped its capture in {@code RenderSystem.recordRenderCall}; that isn't needed here
  * because GameRenderer.render() already runs on the render thread inside Minecraft.renderFrame. The
@@ -36,15 +36,14 @@ public class GameRendererDepthCaptureMixin implements GameRendererDepthCaptureMi
   @Unique private float[] minecraftEnv$lastDepthBuffer = null;
 
   @Inject(
-      method = "render",
+      method = "renderLevel",
       at =
           @At(
               value = "INVOKE",
               target =
-                  "Lnet/minecraft/client/renderer/GameRenderer;renderLevel(Lnet/minecraft/client/DeltaTracker;)V",
+                  "Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;Lnet/minecraft/client/DeltaTracker;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;Lorg/joml/Matrix4fc;Lcom/mojang/blaze3d/buffers/GpuBufferSlice;Lorg/joml/Vector4f;Z)V",
               shift = At.Shift.AFTER))
-  private void minecraftEnv$captureDepthAfterLevel(
-      DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
+  private void minecraftEnv$captureDepthAfterLevel(DeltaTracker deltaTracker, CallbackInfo ci) {
     if (!FramebufferCapturer.INSTANCE.getShouldCaptureDepth()) {
       return;
     }
@@ -72,7 +71,7 @@ public class GameRendererDepthCaptureMixin implements GameRendererDepthCaptureMi
       // fence armed mid-frame would name the submission this very command is being written into -
       // which submit() has not issued yet. MinecraftEnv maps it after the frame's submit()
       // instead (Blaze3dCapture.readPendingDepth). The injection point still has to be here,
-      // because the copy command has to precede the clearDepthTexture() that follows.
+      // because the copy command has to precede the clearDepthTexture() before the hand pass.
       Blaze3dCapture.INSTANCE.recordDepthReadback(
           depthTexture, Camera.PROJECTION_Z_NEAR, farPlane, zZeroToOne);
       return;

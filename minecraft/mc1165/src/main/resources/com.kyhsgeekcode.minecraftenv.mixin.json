@@ -1,0 +1,33 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.kyhsgeekcode.minecraftenv.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "AbstractBlockCollisionDetectorMixin",
+    "EntityCollisionDetectorMixin",
+    "MinecraftServerUnthrottleMixin",
+    "RenderMixin",
+    "SaveWorldMixin",
+    "ServerPlayNetworkHandlerDisableSpamChecker"
+  ],
+  "client": [
+    "ChatVisibleMessageAccessor",
+    "ClientEntityRenderDispatcherAccessor",
+    "ClientIsWindowFocusedMixin",
+    "ClientPlayNetworkHandlerMixin",
+    "ClientRenderInvoker",
+    "ClientWorldMixin",
+    "GameRendererDepthCaptureMixin",
+    "InputUtilMixin",
+    "MouseXYAccessor",
+    "TickSpeedMixin",
+    "WindowOffScreenMixin",
+    "WindowSizeAccessor",
+    "WorldRendererCallEntityRenderMixin"
+  ],
+  "server": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

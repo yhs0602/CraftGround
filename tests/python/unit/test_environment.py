@@ -27,7 +27,7 @@ def mock_initial_env():
     )
 
 
-@pytest.mark.parametrize("version", ["1.21", "26.2", "26.3"])
+@pytest.mark.parametrize("version", ["1.16.5", "1.21", "26.2", "26.3"])
 def test_windows_shared_memory_reports_socket_transport(mock_initial_env, monkeypatch, version):
     monkeypatch.setattr("craftground.environment.environment.sys.platform", "win32")
     with pytest.raises(ValueError, match="use_shared_memory=False"):
