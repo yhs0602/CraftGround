@@ -1,4 +1,4 @@
-"""Exercise all three installed Minecraft runtimes in one Python process."""
+"""Exercise all installed Minecraft runtimes in one Python process."""
 
 import numpy as np
 
@@ -8,7 +8,7 @@ from craftground.screen_encoding_modes import ScreenEncodingMode
 
 
 def main():
-    for version in ("1.21", "26.2", "26.3"):
+    for version in ("1.16.5", "1.21", "26.2", "26.3"):
         print(f"Starting Minecraft {version}", flush=True)
         env = craftground.make(
             mc_version=version,

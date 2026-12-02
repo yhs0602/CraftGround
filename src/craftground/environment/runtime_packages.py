@@ -20,6 +20,7 @@ _NATIVE_BUILD_ARTIFACTS = [
 # ships the corresponding Fabric mod's Gradle project (see
 # the runtime pyproject.toml files under minecraft/).
 _RUNTIME_PACKAGES = {
+    "1.16.5": "craftground_runtime_mc1165",
     "1.21": "craftground_runtime_mc121",
     "26.2": "craftground_runtime_mc262",
     "26.3": "craftground_runtime_mc263",

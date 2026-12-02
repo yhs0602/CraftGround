@@ -1,4 +1,5 @@
 #include "cross_gl.h"
+#include "gl_shader_compat.h"
 #include <cstdio>
 
 const char *depthConvertFragmentShader = R"(
@@ -36,6 +37,37 @@ void main() {
 }
 )";
 
+const char *legacyDepthConvertFragmentShader = R"(
+#version 120
+varying vec2 TexCoords;
+
+uniform sampler2D depthTexture;
+uniform float nearPlane;
+uniform float farPlane;
+
+void main() {
+    float rawDepth = texture2D(depthTexture, TexCoords).r;
+    float linearDepth = (2.0 * nearPlane * farPlane) /
+                        (farPlane + nearPlane - (2.0 * rawDepth - 1.0) * (farPlane - nearPlane));
+    gl_FragColor = vec4(linearDepth / farPlane);
+}
+)";
+
+const char *legacyDepthConvertVertexShader = R"(
+#version 120
+attribute vec2 inPosition;
+attribute vec2 inTexCoords;
+
+varying vec2 TexCoords;
+
+void main() {
+    TexCoords = inTexCoords;
+    gl_Position = vec4(inPosition, 0.0, 1.0);
+}
+)";
+
+static bool depthUsesLegacyGL = false;
+
 GLuint compileShader(GLenum type, const char *source) {
     GLuint shader = glCreateShader(type);
     glShaderSource(shader, 1, &source, nullptr);
@@ -61,6 +93,9 @@ createShaderProgram(const char *vertexSource, const char *fragmentSource) {
     GLuint shaderProgram = glCreateProgram();
     glAttachShader(shaderProgram, vertexShader);
     glAttachShader(shaderProgram, fragmentShader);
+    // GLSL 1.20 has no layout qualifiers; bind the same locations explicitly.
+    glBindAttribLocation(shaderProgram, 0, "inPosition");
+    glBindAttribLocation(shaderProgram, 1, "inTexCoords");
     glLinkProgram(shaderProgram);
 
     // Check the linking status
@@ -101,8 +136,18 @@ void initQuad() {
         0.0f,
     };
 
-    glGenVertexArrays(1, &quadVAO);
     glGenBuffers(1, &quadVBO);
+    if (depthUsesLegacyGL) {
+        // No vertex-array objects in legacy contexts; captureDepth sets the
+        // attribute pointers on every draw.
+        glBindBuffer(GL_ARRAY_BUFFER, quadVBO);
+        glBufferData(
+            GL_ARRAY_BUFFER, sizeof(quadVertices), quadVertices, GL_STATIC_DRAW
+        );
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        return;
+    }
+    glGenVertexArrays(1, &quadVAO);
     glBindVertexArray(quadVAO);
     glBindBuffer(GL_ARRAY_BUFFER, quadVBO);
     glBufferData(
@@ -149,9 +194,16 @@ GLint locationNearPlane, locationFarPlane, locationDepthTexture;
 
 GLuint depthFBO, depthRenderTexture;
 void initDepthResources(int width, int height) {
-    depthConversionShader = createShaderProgram(
-        depthConvertVertexShader, depthConvertFragmentShader
-    );
+    depthUsesLegacyGL = isLegacyGLSLContext();
+    depthConversionShader =
+        depthUsesLegacyGL
+            ? createShaderProgram(
+                  legacyDepthConvertVertexShader,
+                  legacyDepthConvertFragmentShader
+              )
+            : createShaderProgram(
+                  depthConvertVertexShader, depthConvertFragmentShader
+              );
 
     initDepthTexture(width, height);
 
@@ -236,10 +288,35 @@ float *captureDepth(
         glDrawBuffer(GL_COLOR_ATTACHMENT0);
         glViewport(0, 0, width, height);
 
-        glBindVertexArray(quadVAO);
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-        glReadPixels(0, 0, width, height, GL_RED, GL_FLOAT, depthPixels);
-        glBindVertexArray(0);
+        if (depthUsesLegacyGL) {
+            GLint previousArrayBuffer = 0;
+            glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previousArrayBuffer);
+            glBindBuffer(GL_ARRAY_BUFFER, quadVBO);
+            glVertexAttribPointer(
+                0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)0
+            );
+            glEnableVertexAttribArray(0);
+            glVertexAttribPointer(
+                1,
+                2,
+                GL_FLOAT,
+                GL_FALSE,
+                4 * sizeof(float),
+                (void *)(2 * sizeof(float))
+            );
+            glEnableVertexAttribArray(1);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            glReadPixels(0, 0, width, height, GL_RED, GL_FLOAT, depthPixels);
+            glDisableVertexAttribArray(0);
+            glDisableVertexAttribArray(1);
+            glBindBuffer(GL_ARRAY_BUFFER, previousArrayBuffer);
+            glUseProgram(0);
+        } else {
+            glBindVertexArray(quadVAO);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            glReadPixels(0, 0, width, height, GL_RED, GL_FLOAT, depthPixels);
+            glBindVertexArray(0);
+        }
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     } else {

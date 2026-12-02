@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "minecraftenv",
+  "version": "${version}",
+  "name": "minecraftenv",
+  "description": "",
+  "authors": [],
+  "contact": {
+    "repo": "https://github.com/yhs0602/craftground"
+  },
+  "license": "All-Rights-Reserved",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.kyhsgeekcode.minecraftenv.MinecraftEnv"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "fabric": "*",
+    "minecraft": "${minecraft_version}"
+  },
+  "mixins": [
+    "com.kyhsgeekcode.minecraftenv.mixin.json"
+  ],
+  "accessWidener": "minecraftenv.accesswidener"
+}

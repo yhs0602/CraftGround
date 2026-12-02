@@ -17,7 +17,7 @@ From a checkout with the Python native-extension build dependencies installed, r
 python -m pip install ./minecraft/mc121 ./minecraft/mc263 '.[mc263]'
 ```
 
-For locally built wheels, put both the core and runtime wheels in the same directory and run `python -m pip install --find-links ./dist 'craftground[mc263]==2.9.0'`.
+For locally built wheels, put both the core and runtime wheels in the same directory and run `python -m pip install --find-links ./dist 'craftground[mc263]==2.9.1'`.
 
 ## Running an episode
 

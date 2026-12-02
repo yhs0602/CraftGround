@@ -41,7 +41,7 @@ build_mod() {
 }
 
 build_mods() {
-    build_mod mc121 && build_mod mc262 && build_mod mc263
+    build_mod mc1165 && build_mod mc121 && build_mod mc262 && build_mod mc263
 }
 
 # Stage 3: build-native-ipc / build-capture-native - the shared C++ IPC + pybind11 extension at the
@@ -55,7 +55,7 @@ build_native_ipc() {
 # Stage 4: assemble-runtime-packages - sdist/wheel for each craftground-runtime-mc* package; mirrors
 # publish-build-runtime-packages.yml's mc_dir matrix.
 assemble_runtime_packages() {
-    for mc_dir in minecraft/mc121 minecraft/mc262 minecraft/mc263; do
+    for mc_dir in minecraft/mc1165 minecraft/mc121 minecraft/mc262 minecraft/mc263; do
         (cd "${mc_dir}" && python -m build) || return 1
     done
 }

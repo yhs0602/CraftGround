@@ -1,4 +1,5 @@
 #include "cross_gl.h"
+#include "gl_shader_compat.h"
 #include <cstdio>
 
 // 16 x 16 bitmap cursor
@@ -30,6 +31,7 @@ const GLubyte cursor[16][16] = {
 GLuint cursorTexID;
 GLuint cursorShaderProgram;
 GLuint cursorVAO, cursorVBO, cursorEBO;
+static bool cursorUsesLegacyGL = false;
 
 float cursorVertices[] = {
     // Positions      // Texture Coords
@@ -133,6 +135,38 @@ bool initCursorTexture() {
             FragColor = texture(uTexture, TexCoord); // Output the texture
         }
     )";
+    const char *legacyVertexShaderSource = R"(
+        #version 120
+        attribute vec2 aPos;
+        attribute vec2 aTexCoord;
+
+        varying vec2 TexCoord;
+
+        uniform mat4 projection;
+        uniform mat4 model;
+
+        void main() {
+            gl_Position = projection * model * vec4(aPos, 0.0, 1.0);
+            TexCoord = aTexCoord;
+        }
+    )";
+
+    const char *legacyFragmentShaderSource = R"(
+        #version 120
+        varying vec2 TexCoord;
+        uniform sampler2D uTexture;
+
+        void main() {
+            gl_FragColor = texture2D(uTexture, TexCoord);
+        }
+    )";
+
+    cursorUsesLegacyGL = isLegacyGLSLContext();
+    if (cursorUsesLegacyGL) {
+        vertexShaderSource = legacyVertexShaderSource;
+        fragmentShaderSource = legacyFragmentShaderSource;
+    }
+
     GLuint vertexShader = glCreateShader(GL_VERTEX_SHADER);
     glShaderSource(vertexShader, 1, &vertexShaderSource, nullptr);
     glCompileShader(vertexShader);
@@ -162,6 +196,9 @@ bool initCursorTexture() {
     cursorShaderProgram = glCreateProgram();
     glAttachShader(cursorShaderProgram, vertexShader);
     glAttachShader(cursorShaderProgram, fragmentShader);
+    // GLSL 1.20 has no layout qualifiers; bind the same locations explicitly.
+    glBindAttribLocation(cursorShaderProgram, 0, "aPos");
+    glBindAttribLocation(cursorShaderProgram, 1, "aTexCoord");
     glLinkProgram(cursorShaderProgram);
 
     glGetProgramiv(cursorShaderProgram, GL_LINK_STATUS, &success);
@@ -176,10 +213,32 @@ bool initCursorTexture() {
     glDeleteShader(vertexShader);
     glDeleteShader(fragmentShader);
 
-    glGenVertexArrays(1, &cursorVAO);
     glGenBuffers(1, &cursorVBO);
     glGenBuffers(1, &cursorEBO);
 
+    if (cursorUsesLegacyGL) {
+        // Legacy contexts have no vertex-array objects; renderCursor sets the
+        // attribute pointers on every draw instead.
+        glBindBuffer(GL_ARRAY_BUFFER, cursorVBO);
+        glBufferData(
+            GL_ARRAY_BUFFER,
+            sizeof(cursorVertices),
+            cursorVertices,
+            GL_STATIC_DRAW
+        );
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, cursorEBO);
+        glBufferData(
+            GL_ELEMENT_ARRAY_BUFFER,
+            sizeof(cursorIndices),
+            cursorIndices,
+            GL_STATIC_DRAW
+        );
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+        return true;
+    }
+
+    glGenVertexArrays(1, &cursorVAO);
     glBindVertexArray(cursorVAO);
 
     glBindBuffer(GL_ARRAY_BUFFER, cursorVBO);
@@ -245,9 +304,39 @@ void renderCursor(int mouseX, int mouseY) {
         GL_FALSE,
         glm::value_ptr(model)
     );
-    glBindVertexArray(cursorVAO);
+    if (!cursorUsesLegacyGL) {
+        glBindVertexArray(cursorVAO);
+        glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+        glBindVertexArray(0);
+        return;
+    }
+
+    // Minecraft 1.16.5 caches its fixed-function GL state, so leave the
+    // program and buffer bindings as they were.
+    GLint previousProgram = 0;
+    GLint previousArrayBuffer = 0;
+    GLint previousElementBuffer = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &previousProgram);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previousArrayBuffer);
+    glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &previousElementBuffer);
+
+    glBindBuffer(GL_ARRAY_BUFFER, cursorVBO);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, cursorEBO);
+    glVertexAttribPointer(
+        0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)0
+    );
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(
+        1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)(2 * sizeof(float))
+    );
+    glEnableVertexAttribArray(1);
     glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
-    glBindVertexArray(0);
+    glDisableVertexAttribArray(0);
+    glDisableVertexAttribArray(1);
+
+    glBindBuffer(GL_ARRAY_BUFFER, previousArrayBuffer);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, previousElementBuffer);
+    glUseProgram(previousProgram);
 }
 
 void drawCursorCPU(

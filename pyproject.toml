@@ -20,7 +20,7 @@ keywords = ["minecraft", "reinforcement learning", "environment"]
 license = {file = "LICENSE"}
 name = "craftground"
 readme = "README.md"
-version = "2.9.0"
+version = "2.9.1"
 
 dependencies = [
   "gymnasium",
@@ -31,12 +31,16 @@ dependencies = [
   "psutil",
   "packaging",
   "torch",
-  "craftground-runtime-mc121>=0.1.3",
+  "craftground-runtime-mc121>=0.1.4",
 ]
 
 [project.optional-dependencies]
+mc1165 = [
+  "craftground-runtime-mc1165>=0.1.0",
+]
+
 mc262 = [
-  "craftground-runtime-mc262>=0.1.3",
+  "craftground-runtime-mc262>=0.1.4",
 ]
 
 mc263 = [
@@ -68,7 +72,7 @@ repair-wheel-command = "" # Disable repair wheel command on macOS
 
 [tool.scikit-build]
 wheel.expand-macos-universal-tags = true
-sdist.exclude = ["docs", "figures", "paper", "poster", "/tools", ".github", ".idea", ".vscode", "minecraft/mc121", "minecraft/mc262", "minecraft/mc263"]
+sdist.exclude = ["docs", "figures", "paper", "poster", "/tools", ".github", ".idea", ".vscode", "minecraft/mc1165", "minecraft/mc121", "minecraft/mc262", "minecraft/mc263"]
 
 [tool.black]
 extend-exclude = '''
@@ -80,6 +84,7 @@ extend-exclude = '''
 | pybind11
 | shared/native-ipc
 | src/craftground/proto
+| minecraft/mc1165
 | minecraft/mc121
 )/
 '''
@@ -95,6 +100,7 @@ exclude = [
   "build",
   "dist",
   "pybind11",
+  "minecraft/mc1165",
   "minecraft/mc121",
   "src/craftground/proto",
 ]

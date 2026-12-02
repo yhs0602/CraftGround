@@ -40,7 +40,7 @@ jobs:
           pixi-version: v0.85.0
           locked: true
           # The local core and runtime wheels also depend on sources outside pixi.lock.
-          cache-key: pixi-multiversion-${{ hashFiles('CMakeLists.txt', 'pyproject.toml', 'shared/native-ipc/**', 'src/craftground/**', 'shared-native/**', 'shared-java/**', 'minecraft/mc121/**', 'minecraft/mc262/**', 'minecraft/mc263/**') }}-
+          cache-key: pixi-multiversion-${{ hashFiles('CMakeLists.txt', 'pyproject.toml', 'shared/native-ipc/**', 'src/craftground/**', 'shared-native/**', 'shared-java/**', 'minecraft/mc1165/**', 'minecraft/mc121/**', 'minecraft/mc262/**', 'minecraft/mc263/**') }}-
       - name: Start each installed Minecraft runtime on Linux
         if: runner.os == 'Linux'
         env:
