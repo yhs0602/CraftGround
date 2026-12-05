@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "craftground_mc1112",
+  "version": "0.1.0",
+  "name": "CraftGround for Minecraft 1.11.2",
+  "environment": "client",
+  "mixins": ["craftground.mc1112.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.18.3",
+    "minecraft": "1.11.2",
+    "java": ">=8"
+  }
+}

@@ -104,6 +104,8 @@ jobs:
     strategy:
       matrix:
         include:
+          - runtime: mc1112
+            java: '21'
           - runtime: mc1165
             java: '21'
           - runtime: mc262

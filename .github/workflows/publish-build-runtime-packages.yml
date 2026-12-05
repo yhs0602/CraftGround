@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        runtime: [mc1165, mc121, mc262, mc263]
+        runtime: [mc1112, mc1165, mc121, mc262, mc263]
     steps:
     - uses: actions/checkout@v4
 

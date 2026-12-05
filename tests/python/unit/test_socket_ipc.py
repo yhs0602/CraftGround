@@ -52,10 +52,11 @@ def test_send_initial_environment(mock_socket, socket_ipc, mock_initial_environm
     mock_socket.return_value = mock_sock
     socket_ipc.sock = mock_sock
 
+    mock_initial_environment.seed = "42"
     socket_ipc._send_initial_environment(mock_initial_environment)
 
-    mock_sock.send.assert_called()
-    mock_sock.sendall.assert_called()
+    payload = mock_initial_environment.SerializeToString()
+    mock_sock.sendall.assert_called_once_with(struct.pack("<I", len(payload)) + payload)
 
 
 @patch("socket.socket")
@@ -64,14 +65,15 @@ def test_send_action(mock_socket, socket_ipc):
     mock_socket.return_value = mock_sock
     socket_ipc.sock = mock_sock
 
-    action = MagicMock(spec=ActionSpaceMessageV2)
-    action.commands = []
+    action = ActionSpaceMessageV2(forward=True)
     socket_ipc.send_action(action, ["command1", "command2"])
 
-    assert "command1" in action.commands
-    assert "command2" in action.commands
-    mock_sock.send.assert_called()
-    mock_sock.sendall.assert_called()
+    mock_sock.sendall.assert_called_once()
+    packet = mock_sock.sendall.call_args.args[0]
+    assert struct.unpack("<I", packet[:4]) == (len(packet) - 4,)
+    message = ActionSpaceMessageV2.FromString(packet[4:])
+    assert message.forward
+    assert list(message.commands) == ["command1", "command2"]
 
 
 @patch("socket.socket")
@@ -129,8 +131,7 @@ def test_start_communication(mock_socket, socket_ipc):
 
     socket_ipc.start_communication(threading.Event())
 
-    mock_sock.send.assert_called()
-    mock_sock.sendall.assert_called()
+    mock_sock.sendall.assert_called_once()
 
 
 def test_silent_handshake_propagates_timeout(socket_ipc):
@@ -147,6 +148,21 @@ def test_silent_handshake_propagates_timeout(socket_ipc):
     socket_ipc.sock.settimeout.assert_called_with(30)
 
 
+def test_loopback_listener_ignores_unrelated_connections(mock_logger, mock_initial_environment):
+    ipc = SocketIPC(mock_logger, mock_initial_environment, 0, listen_tcp=True)
+    token = ipc.prepare_connection()
+    endpoint = ("127.0.0.1", ipc.port)
+    try:
+        with socket.create_connection(endpoint, timeout=3) as probe:
+            probe.sendall(b"GET / HTTP/1.0\r\nHost: localhost\r\n\r\n")
+        with socket.create_connection(endpoint, timeout=3) as runtime:
+            runtime.sendall(token.encode("ascii"))
+            ipc._connect_server(threading.Event())
+            assert ipc.sock.getpeername() == runtime.getsockname()
+    finally:
+        ipc.destroy(send_exit=False)
+
+
 @patch("socket.socket")
 def test_send_commands(mock_socket, socket_ipc):
     mock_sock = MagicMock()
@@ -155,8 +171,7 @@ def test_send_commands(mock_socket, socket_ipc):
 
     socket_ipc.send_commands(["command1", "command2"])
 
-    mock_sock.send.assert_called()
-    mock_sock.sendall.assert_called()
+    mock_sock.sendall.assert_called_once()
 
 
 @patch("socket.socket")
@@ -167,8 +182,7 @@ def test_send_fastreset2(mock_socket, socket_ipc):
 
     socket_ipc.send_fastreset2(["extra_command"])
 
-    mock_sock.send.assert_called()
-    mock_sock.sendall.assert_called()
+    mock_sock.sendall.assert_called_once()
 
 
 @patch("socket.socket")
@@ -179,8 +193,7 @@ def test_send_respawn2(mock_socket, socket_ipc):
 
     socket_ipc.send_respawn2()
 
-    mock_sock.send.assert_called()
-    mock_sock.sendall.assert_called()
+    mock_sock.sendall.assert_called_once()
 
 
 @patch("socket.socket")
@@ -191,8 +204,7 @@ def test_send_exit(mock_socket, socket_ipc):
 
     socket_ipc.send_exit()
 
-    mock_sock.send.assert_called()
-    mock_sock.sendall.assert_called()
+    mock_sock.sendall.assert_called_once()
 
 
 @patch("socket.socket")

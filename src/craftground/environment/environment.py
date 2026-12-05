@@ -5,6 +5,7 @@ import signal
 import subprocess
 from enum import Enum
 import sys
+import tempfile
 import threading
 from typing import Tuple, Optional, TypedDict, Union, List, Any, Dict
 import weakref
@@ -104,6 +105,11 @@ class CraftGroundEnvironment(gym.Env):
     ):
         if use_shared_memory and sys.platform == "win32":
             raise ValueError("Windows requires socket transport (use_shared_memory=False)")
+        if mc_version == "1.11.2":
+            if use_shared_memory or initial_env.screen_encoding_mode != ScreenEncodingMode.RAW:
+                raise ValueError("Minecraft 1.11.2 requires socket transport and RAW RGB")
+            if initial_env.requires_depth or initial_env.eye_distance or initial_env.lidar_config:
+                raise ValueError("Minecraft 1.11.2 supports a single RGB camera")
         self.action_space_version = action_space_version
         self.action_space = declare_action_space(action_space_version)
         self.observation_space = declare_observation_space(
@@ -138,6 +144,7 @@ class CraftGroundEnvironment(gym.Env):
         self.queued_commands = []
 
         self.process = None
+        self._legacy_run_dir = None
         self._runtime_processes: List[psutil.Process] = []
         self._vulkan_cuda_direct_disabled = False
         self.use_shared_memory = use_shared_memory
@@ -182,6 +189,7 @@ class CraftGroundEnvironment(gym.Env):
                 self.initial_env_message,
                 port,
                 find_free_port,
+                listen_tcp=self.mc_version == "1.11.2",
             )
 
         weakref.finalize(self, self.close)
@@ -248,13 +256,15 @@ class CraftGroundEnvironment(gym.Env):
     # (not alive) -> start server
     def ensure_alive(self, fast_reset, extra_commands, seed: int):
         if self.is_alive:
-            if fast_reset:
+            if fast_reset and self.mc_version != "1.11.2":
                 self.observation_converter.finish_shared_frame_read()
                 self.ipc.send_fastreset2(extra_commands)
                 return
             else:
                 self.terminate()
         else:
+            if self.mc_version == "1.11.2" and self.process is not None:
+                self.terminate(graceful=False)
             # The exporter may have exited between steps.
             self.observation_converter.release_shared_frame()
 
@@ -267,11 +277,19 @@ class CraftGroundEnvironment(gym.Env):
                     self.ipc.port, self.ipc.find_free_port, self.initial_env_message, self.logger
                 )
         else:
+            initial_environment = self.initial_env_message
+            if self.mc_version == "1.11.2":
+                initial_environment = type(self.initial_env_message)()
+                initial_environment.CopyFrom(self.initial_env_message)
+                if seed is not None:
+                    initial_environment.seed = str(seed)
+                initial_environment.initialExtraCommands.extend(extra_commands)
             self.ipc = SocketIPC(
                 self.logger,
-                self.initial_env_message,
+                initial_environment,
                 self.ipc.port,
                 self.ipc.find_free_port,
+                listen_tcp=self.mc_version == "1.11.2",
             )
 
         self.start_server(seed=seed)
@@ -299,7 +317,6 @@ class CraftGroundEnvironment(gym.Env):
             my_env["CRAFTGROUND_IOSURFACE_RECEIVER"] = str(receiver.name)
             if self.mc_version == "26.3":
                 my_env.setdefault(METAL_RGBA_ENV, "1")
-        my_env["PORT"] = str(self.ipc.port)
         my_env["CRAFTGROUND_CLEANUP_WORLD"] = str(int(self.cleanup_world))
         my_env["USE_SHARED_MEMORY"] = str(int(self.use_shared_memory))
         my_env["VERBOSE"] = str(int(self.verbose_jvm))
@@ -348,6 +365,15 @@ class CraftGroundEnvironment(gym.Env):
             kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
 
         try:
+            if self.mc_version == "1.11.2":
+                my_env["CRAFTGROUND_MC1112_TOKEN"] = self.ipc.prepare_connection()
+                self._legacy_run_dir = tempfile.mkdtemp(
+                    prefix="craftground-mc1112-",
+                    dir=os.path.abspath(self.env_path) if os.name == "nt" else None,
+                )
+                my_env["CRAFTGROUND_MC1112_RUN_DIR"] = self._legacy_run_dir
+                self.logger.log(f"Minecraft 1.11.2 run directory: {self._legacy_run_dir}")
+            my_env["PORT"] = str(self.ipc.port)
             my_env.pop(FD_SOCKET_ENV, None)
             if self._vulkan_cuda_direct_disabled:
                 my_env["CRAFTGROUND_VULKAN_CUDA_DIRECT"] = "0"
@@ -491,7 +517,9 @@ class CraftGroundEnvironment(gym.Env):
             self.logger.log(f"Failed to release the shared GPU frame: {error}")
         self.server_event = None
         try:
-            wait_for_exit = graceful and self.mc_version == "26.3" and self.ipc.is_alive()
+            wait_for_exit = (
+                graceful and self.mc_version in ("1.11.2", "26.3") and self.ipc.is_alive()
+            )
             if self.use_shared_memory and wait_for_exit and self.is_alive:
                 self.ipc.send_commands(["exit"])
             elif not self.use_shared_memory:
@@ -509,6 +537,7 @@ class CraftGroundEnvironment(gym.Env):
             if self.use_shared_memory:
                 self.ipc.destroy()
             self.logger.log("No process to terminate")
+            self._cleanup_legacy_run()
             return
 
         pid = p.pid
@@ -577,7 +606,13 @@ class CraftGroundEnvironment(gym.Env):
                 self.ipc.destroy()
             # Killing the Gradle client's group leaves its daemon and Minecraft running.
             _stop_processes(list(runtime_processes.values()), self.logger.log)
+            self._cleanup_legacy_run()
             self.logger.log("Terminated the java process")
+
+    def _cleanup_legacy_run(self):
+        if self._legacy_run_dir and self.cleanup_world:
+            shutil.rmtree(self._legacy_run_dir, ignore_errors=True)
+        self._legacy_run_dir = None
 
     @staticmethod
     def get_env_base_path() -> str:

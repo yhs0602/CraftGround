@@ -1,0 +1,34 @@
+plugins {
+    id 'net.fabricmc.fabric-loom-remap' version '1.16.1'
+    id 'legacy-looming' version '1.16.1'
+}
+
+repositories {
+    mavenCentral()
+}
+
+def sharedRoot = file('shared-java').isDirectory() ? projectDir : file('../..')
+sourceSets.main.java.srcDir(new File(sharedRoot, 'shared-java/src/main/java'))
+sourceSets.main.java.include('com/kyhsgeekcode/minecraftenv/legacy/**', 'com/kyhsgeekcode/minecraftenv/proto/*.java')
+
+dependencies {
+    minecraft 'com.mojang:minecraft:1.11.2'
+    mappings(legacy.yarn('1.11.2', 604))
+    modImplementation 'net.fabricmc:fabric-loader:0.18.3'
+    implementation 'com.google.protobuf:protobuf-java:4.29.2'
+    runtimeOnly 'org.apache.logging.log4j:log4j-core:2.22.1'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 8
+}
+
+loom {
+    log4jConfigs.setFrom(file('log4j2.xml'))
+    def sessionDir = System.getenv('CRAFTGROUND_MC1112_RUN_DIR')
+    if (sessionDir) {
+        // Loom resolves runDir against the project even when it starts with a slash.
+        def relativeDir = projectDir.canonicalFile.toPath().relativize(file(sessionDir).canonicalFile.toPath())
+        runs.client.runDir(relativeDir.toString())
+    }
+}
