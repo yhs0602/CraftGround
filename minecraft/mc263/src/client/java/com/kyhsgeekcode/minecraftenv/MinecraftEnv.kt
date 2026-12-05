@@ -929,6 +929,7 @@ class MinecraftEnv : ClientModInitializer {
                     bobberThrown = player.fishing != null
                     experience = player.totalExperience
                     worldTime = world.gameTime // world tick, monotonic increasing
+                    AudioLoopbackCapturer.capture(worldTime)?.let { audioWaveform = it }
                     lastDeathMessage = deathMessageCollector?.lastDeathMessage?.firstOrNull() ?: ""
                     image2 = imageByteString2
                     ipcHandle = FramebufferCapturer.ipcHandle

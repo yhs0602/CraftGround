@@ -194,6 +194,10 @@ dependencies {
 }
 
 sourceSets {
+    client {
+        java.srcDir new File(sharedRoot, 'shared-java/src/audio/java')
+        kotlin.srcDir new File(sharedRoot, 'shared-java/src/audio/kotlin')
+    }
     main {
         java {
             srcDir new File(sharedRoot, 'shared-java/src/main/java')

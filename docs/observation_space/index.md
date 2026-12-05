@@ -145,7 +145,7 @@ Represents a sound event detected by the agent.
 
 ## **AudioWaveform**
 
-Set `CRAFTGROUND_AUDIO_LOOPBACK=1` before starting a Minecraft 1.21 environment to capture game audio. In this mode Minecraft sends its audio to the OpenAL Soft loopback device, so the game audio is available in observations and does not play through the speakers. The runtime emits 50 ms of signed 16-bit little-endian PCM at 44,100 Hz per observation. The two stereo channels are interleaved. The observation also carries the associated game tick in `timestamp_ticks`.
+Set `CRAFTGROUND_AUDIO_LOOPBACK=1` before starting a Minecraft 1.21, 26.2 or 26.3 environment to capture game audio. Minecraft sends its audio to the OpenAL Soft loopback device instead of the speakers. Each observation contains 50 ms of signed 16-bit little-endian PCM at 44,100 Hz, with the two stereo channels interleaved. `timestamp_ticks` gives the associated game tick.
 
 ```python
 import numpy as np
