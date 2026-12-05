@@ -68,6 +68,12 @@ def test_mc1112_reset_step_capture_and_close():
             obs, *_ = env.step(idle)
             assert obs["full"].world_time == tick
         assert perf_counter() - burst_start < 3.0  # Vanilla pacing requires 3.2 s.
+
+        # A server-side teleport must appear in the observation of the same step.
+        env.add_command("tp @p ~ ~3 ~")
+        lifted, *_ = env.step(idle)
+        assert lifted["full"].world_time == obs["full"].world_time + 1
+        assert lifted["full"].y == pytest.approx(obs["full"].y + 3, abs=0.01)
     finally:
         env.close()
 

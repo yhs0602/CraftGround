@@ -1,11 +1,14 @@
 package com.kyhsgeekcode.minecraftenv.legacy;
 
 import com.google.protobuf.UnsafeByteOperations;
+import com.kyhsgeekcode.minecraftenv.legacy.mixin.ClientConnectionAccessor;
+import com.kyhsgeekcode.minecraftenv.legacy.mixin.MinecraftClientAccessor;
 import com.kyhsgeekcode.minecraftenv.legacy.mixin.WorldRendererAccessor;
 import com.kyhsgeekcode.minecraftenv.proto.ActionSpace.ActionSpaceMessageV2;
 import com.kyhsgeekcode.minecraftenv.proto.InitialEnvironment.HandshakeAck;
 import com.kyhsgeekcode.minecraftenv.proto.InitialEnvironment.InitialEnvironmentMessage;
 import com.kyhsgeekcode.minecraftenv.proto.ObservationSpace.ObservationSpaceMessage;
+import io.netty.channel.Channel;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -13,15 +16,23 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Queue;
 import java.util.Random;
+import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
+import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.client.option.GameOptions;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.entity.player.ClientPlayerEntity;
+import net.minecraft.entity.player.ServerPlayerEntity;
 import net.minecraft.server.integrated.IntegratedServer;
+import net.minecraft.util.Util;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.GameMode;
 import net.minecraft.world.level.LevelGeneratorType;
@@ -35,6 +46,7 @@ import org.lwjgl.opengl.GL11;
 public final class LegacyEnvironment {
     private static final Logger LOGGER = LogManager.getLogger("CraftGround");
     private static volatile LegacyEnvironment instance;
+    private static final long EMPTY_WORLD_WARMUP_NANOS = TimeUnit.SECONDS.toNanos(5);
 
     private final MinecraftClient client;
     private final SocketMessages messages;
@@ -43,6 +55,11 @@ public final class LegacyEnvironment {
     private final ByteBuffer pixels;
     private boolean worldStarted;
     private Future<?> setup;
+    private long emptyWorldReadyAt;
+    // Read by the server thread after ServerTicks.enable() publishes it.
+    private UUID playerId;
+    // Written by the server thread before ServerTicks.leave() publishes it.
+    private Channel serverChannel;
     private volatile boolean active;
     private volatile boolean closed;
     // Published to the server by the monitor in ServerTicks.advance().
@@ -172,16 +189,45 @@ public final class LegacyEnvironment {
         }
     }
 
-    public void beforeRender() {
-        if (active) {
-            try {
-                ticks.advance();
-            } catch (InterruptedException error) {
-                Thread.currentThread().interrupt();
-                stop();
-                return;
+    public void afterClientTicks() {
+        if (!active) {
+            return;
+        }
+        try {
+            ticks.advance();
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            stop();
+            return;
+        }
+        applyServerPackets();
+    }
+
+    /** Applies the packets of the server tick that just completed, so the observation reflects them. */
+    private void applyServerPackets() {
+        // The server queued them on its channel's event loop. Netty then hands them to the client
+        // loop, which queues their handlers for the render thread.
+        awaitEventLoop(serverChannel);
+        ClientPlayNetworkHandler handler = client.getNetworkHandler();
+        if (handler != null) {
+            awaitEventLoop(((ClientConnectionAccessor) handler.getClientConnection()).craftgroundChannel());
+        }
+        Queue<FutureTask<?>> tasks = ((MinecraftClientAccessor) client).craftgroundTasks();
+        synchronized (tasks) {
+            while (!tasks.isEmpty()) {
+                Util.executeTask(tasks.poll(), LOGGER);
             }
         }
+    }
+
+    private static void awaitEventLoop(Channel channel) {
+        if (channel != null && channel.isOpen()
+            && !channel.eventLoop().submit(() -> { }).awaitUninterruptibly(5, TimeUnit.SECONDS)) {
+            LOGGER.warn("Timed out waiting for the Minecraft 1.11.2 network thread");
+        }
+    }
+
+    public void beforeRender() {
         // Keep the render target at the requested size even when the window is resized.
         Framebuffer frame = client.getFramebuffer();
         int width = config.getImageSizeX();
@@ -208,7 +254,10 @@ public final class LegacyEnvironment {
         }
     }
 
-    public void endServerTick() {
+    public void endServerTick(IntegratedServer server) {
+        ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerId);
+        serverChannel = player == null ? null
+            : ((ClientConnectionAccessor) player.networkHandler.connection).craftgroundChannel();
         ticks.leave();
     }
 
@@ -221,6 +270,7 @@ public final class LegacyEnvironment {
                 if (!prepareFirstObservation()) {
                     return;
                 }
+                playerId = client.player.getUuid();
                 ticks.enable();
                 active = true;
                 String renderer = GL11.glGetString(GL11.GL_RENDERER);
@@ -255,8 +305,20 @@ public final class LegacyEnvironment {
             });
             return false;
         }
-        if (!setup.isDone() || ((WorldRendererAccessor) client.worldRenderer).craftgroundCompletedChunks() == 0) {
+        if (!setup.isDone()) {
             return false;
+        }
+        if (((WorldRendererAccessor) client.worldRenderer).craftgroundCompletedChunks() == 0) {
+            // Compiled all-air sections do not count as completed. Accept a world whose terrain
+            // builds are idle once the player's chunk has arrived and a warmup has passed.
+            long now = System.nanoTime();
+            if (emptyWorldReadyAt == 0) {
+                emptyWorldReadyAt = now + EMPTY_WORLD_WARMUP_NANOS;
+            }
+            if (now - emptyWorldReadyAt < 0 || !client.worldRenderer.method_12339()
+                || client.world.getChunk(new BlockPos(client.player)).isEmpty()) {
+                return false;
+            }
         }
         setup.get();
         return true;
@@ -285,8 +347,11 @@ public final class LegacyEnvironment {
         setKey(options.dropKey, action.getDrop());
         if (action.getInventory() && !options.inventoryKey.isPressed() && client.currentScreen != null) {
             client.player.closeScreen();
+            // Hold the key without queuing a press, which would reopen the inventory.
+            KeyBinding.setKeyPressed(options.inventoryKey.getCode(), true);
+        } else {
+            setKey(options.inventoryKey, action.getInventory());
         }
-        setKey(options.inventoryKey, action.getInventory());
         boolean[] slots = {action.getHotbar1(), action.getHotbar2(), action.getHotbar3(), action.getHotbar4(),
             action.getHotbar5(), action.getHotbar6(), action.getHotbar7(), action.getHotbar8(), action.getHotbar9()};
         for (int slot = 0; slot < slots.length; slot++) {

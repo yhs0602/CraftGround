@@ -39,8 +39,18 @@ abstract class MinecraftClientMixin {
     }
 
     @Inject(method = "runGameLoop", at = @At(value = "INVOKE",
-        target = "Lnet/minecraft/client/render/GameRenderer;render(FJ)V"))
+        target = "Lnet/minecraft/client/MinecraftClient;setGlErrorMessage(Ljava/lang/String;)V", ordinal = 0))
     private void craftgroundAdvanceServer(CallbackInfo ci) {
+        // Runs after the client ticks and before rendering, even when the game render is skipped.
+        LegacyEnvironment environment = LegacyEnvironment.instance();
+        if (environment != null) {
+            environment.afterClientTicks();
+        }
+    }
+
+    @Inject(method = "runGameLoop", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/client/render/GameRenderer;render(FJ)V"))
+    private void craftgroundResizeFramebuffer(CallbackInfo ci) {
         LegacyEnvironment environment = LegacyEnvironment.instance();
         if (environment != null) {
             environment.beforeRender();

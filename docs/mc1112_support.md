@@ -53,7 +53,11 @@ finally:
 
 ## Smoke test
 
+The smoke test lives in the repository and needs `pytest`. Run it from the
+root of a checkout:
+
 ```bash
+pip install pytest
 CRAFTGROUND_TEST_MC1112=1 python -m pytest -s tests/python/native_integration/mc1112_smoke.py
 ```
 

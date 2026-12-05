@@ -24,7 +24,7 @@ abstract class IntegratedServerMixin {
     @Inject(method = "setupWorld()V", at = @At("RETURN"))
     private void craftgroundFinishTick(CallbackInfo ci) {
         if (craftgroundTickOwner != null) {
-            craftgroundTickOwner.endServerTick();
+            craftgroundTickOwner.endServerTick((IntegratedServer) (Object) this);
             craftgroundTickOwner = null;
         }
     }

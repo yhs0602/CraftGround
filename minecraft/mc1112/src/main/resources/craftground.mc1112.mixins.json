@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "com.kyhsgeekcode.minecraftenv.legacy.mixin",
   "compatibilityLevel": "JAVA_8",
-  "client": ["MinecraftClientMixin", "IntegratedServerMixin", "MinecraftServerUnthrottleMixin", "GameRendererMixin", "WorldRendererAccessor"],
+  "client": ["MinecraftClientMixin", "IntegratedServerMixin", "MinecraftServerUnthrottleMixin", "GameRendererMixin", "WorldRendererAccessor", "ClientConnectionAccessor", "MinecraftClientAccessor"],
   "injectors": {"defaultRequire": 1}
 }

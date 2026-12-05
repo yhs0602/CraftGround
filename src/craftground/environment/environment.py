@@ -369,7 +369,7 @@ class CraftGroundEnvironment(gym.Env):
                 my_env["CRAFTGROUND_MC1112_TOKEN"] = self.ipc.prepare_connection()
                 self._legacy_run_dir = tempfile.mkdtemp(
                     prefix="craftground-mc1112-",
-                    dir=self.env_path if os.name == "nt" else None,
+                    dir=os.path.abspath(self.env_path) if os.name == "nt" else None,
                 )
                 my_env["CRAFTGROUND_MC1112_RUN_DIR"] = self._legacy_run_dir
                 self.logger.log(f"Minecraft 1.11.2 run directory: {self._legacy_run_dir}")
