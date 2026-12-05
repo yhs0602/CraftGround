@@ -1,4 +1,5 @@
 import os
+import secrets
 import signal
 import struct
 import threading
@@ -24,13 +25,39 @@ class SocketIPC(IPCInterface):
         initial_environment: InitialEnvironmentMessage,
         port: int,
         find_free_port: bool = True,
+        *,
+        listen_tcp: bool = False,
     ):
         self.logger = logger
         self.find_free_port = find_free_port
+        self.listen_tcp = listen_tcp
+        self.listener = None
         self.remove_orphan_java_processes()
-        self.port = self.check_port(port)
+        self.port = port if listen_tcp else self.check_port(port)
         self.sock = None
         self.initial_environment = initial_environment
+
+    def prepare_connection(self) -> str:
+        # Hold the loopback port from process launch through teardown.
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            if os.name != "nt":
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                listener.bind(("127.0.0.1", self.port))
+            except OSError:
+                if not self.find_free_port:
+                    raise
+                listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            listener.settimeout(1)
+            self.port = listener.getsockname()[1]
+            self.listener = listener
+            self.session_token = secrets.token_hex(16)
+            return self.session_token
+        except BaseException:
+            listener.close()
+            raise
 
     def check_port(self, port: int) -> int:
         if os.name == "nt":
@@ -87,9 +114,14 @@ class SocketIPC(IPCInterface):
 
     def read_observation(self) -> ObservationSpaceMessage:
         self.logger.log("Reading response...")
-        data_len_bytes = self.buffered_socket.read(4, True)
+        wait_for_runtime = not self.listen_tcp
+        data_len_bytes = self.buffered_socket.read(4, wait_for_runtime)
+        if len(data_len_bytes) != 4:
+            raise EOFError("Minecraft disconnected before sending an observation")
         data_len = struct.unpack("<I", data_len_bytes)[0]
-        data_bytes = self.buffered_socket.read(data_len, True)
+        data_bytes = self.buffered_socket.read(data_len, wait_for_runtime)
+        if len(data_bytes) != data_len:
+            raise EOFError("Minecraft disconnected during an observation")
         observation_space = ObservationSpaceMessage()
         observation_space.ParseFromString(data_bytes)
         self.logger.log(f"Got response with size {data_len}")
@@ -99,6 +131,9 @@ class SocketIPC(IPCInterface):
         return self.sock is not None
 
     def destroy(self, *, send_exit=True):
+        if self.listener is not None:
+            self.listener.close()
+            self.listener = None
         if self.sock is None:
             return
         try:
@@ -107,11 +142,14 @@ class SocketIPC(IPCInterface):
         finally:
             self.sock.close()
             self.sock = None
-            socket_path = f"/tmp/minecraftrl_{self.port}.sock"
-            if os.path.exists(socket_path):
-                os.remove(socket_path)
+            if not self.listen_tcp:
+                socket_path = f"/tmp/minecraftrl_{self.port}.sock"
+                if os.path.exists(socket_path):
+                    os.remove(socket_path)
 
     def remove_orphan_java_processes(self):  # noqa: C901
+        if self.listen_tcp:
+            return
         self.logger.log("Removing orphan Java processes...")
         target_directory = "/tmp"
         file_pattern = "minecraftrl_"
@@ -194,8 +232,14 @@ class SocketIPC(IPCInterface):
         self.sock.settimeout(self.HANDSHAKE_ACK_TIMEOUT_SECONDS)
         try:
             data_len_bytes = self.buffered_socket.read(4)
+            if len(data_len_bytes) != 4:
+                raise EOFError("Minecraft disconnected before acknowledging the handshake")
             data_len = struct.unpack("<I", data_len_bytes)[0]
+            if data_len > 65536:
+                raise ValueError("Invalid Minecraft handshake frame size")
             data_bytes = self.buffered_socket.read(data_len)
+            if len(data_bytes) != data_len:
+                raise EOFError("Minecraft disconnected during the handshake")
         finally:
             self.sock.settimeout(previous_timeout)
         ack = HandshakeAck()
@@ -216,6 +260,9 @@ class SocketIPC(IPCInterface):
         validate_handshake_ack(ack, self.initial_environment.screen_encoding_mode)
 
     def _connect_server(self, server_event: threading.Event):
+        if self.listen_tcp:
+            self._accept_runtime(server_event)
+            return
         wait_time = 1
         next_output = 1  # 3 7 15 31 63 127 255  seconds passed
         while not server_event.is_set():
@@ -245,3 +292,27 @@ class SocketIPC(IPCInterface):
                 wait_time += 1
                 time.sleep(1)
         raise RuntimeError("Minecraft process failed to start")
+
+    def _accept_runtime(self, server_event: threading.Event):
+        token = self.session_token.encode("ascii")
+        deadline = time.monotonic() + self.HANDSHAKE_ACK_TIMEOUT_SECONDS
+        while time.monotonic() < deadline:
+            if server_event.is_set():
+                raise RuntimeError("Minecraft process failed to start")
+            try:
+                conn, _ = self.listener.accept()
+            except socket.timeout:
+                continue
+            # The listener can receive unrelated localhost probes on the default port.
+            conn.settimeout(1)
+            try:
+                if BufferedSocket(conn).read(len(token)) != token:
+                    conn.close()
+                    continue
+            except (socket.timeout, ConnectionError):
+                conn.close()
+                continue
+            conn.settimeout(30)
+            self.sock = conn
+            return
+        raise TimeoutError("Minecraft did not connect to the loopback listener")

@@ -147,6 +147,21 @@ def test_silent_handshake_propagates_timeout(socket_ipc):
     socket_ipc.sock.settimeout.assert_called_with(30)
 
 
+def test_loopback_listener_ignores_unrelated_connections(mock_logger, mock_initial_environment):
+    ipc = SocketIPC(mock_logger, mock_initial_environment, 0, listen_tcp=True)
+    token = ipc.prepare_connection()
+    endpoint = ("127.0.0.1", ipc.port)
+    try:
+        with socket.create_connection(endpoint, timeout=3) as probe:
+            probe.sendall(b"GET / HTTP/1.0\r\nHost: localhost\r\n\r\n")
+        with socket.create_connection(endpoint, timeout=3) as runtime:
+            runtime.sendall(token.encode("ascii"))
+            ipc._connect_server(threading.Event())
+            assert ipc.sock.getpeername() == runtime.getsockname()
+    finally:
+        ipc.destroy(send_exit=False)
+
+
 @patch("socket.socket")
 def test_send_commands(mock_socket, socket_ipc):
     mock_sock = MagicMock()

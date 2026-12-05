@@ -4,7 +4,7 @@
 [![CMake Build](https://github.com/yhs0602/CraftGround/actions/workflows/cmake-build.yml/badge.svg)](https://github.com/yhs0602/CraftGround/actions/workflows/cmake-build.yml)
 [![Gradle Build](https://github.com/yhs0602/CraftGround/actions/workflows/gradle.yml/badge.svg)](https://github.com/yhs0602/CraftGround/actions/workflows/gradle.yml)
 <!-- [![Coverage Badge](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/yhs0602/8497c0c395a8d6b18d1e81f05ff57dba/raw/craftground__heads_main.json)]() -->
-![Static Badge](https://img.shields.io/badge/Minecraft-1.16.5%20%7C%201.21.0%20%7C%2026.2%20%7C%2026.3-green)
+![Static Badge](https://img.shields.io/badge/Minecraft-1.11.2%20%7C%201.16.5%20%7C%201.21.0%20%7C%2026.2%20%7C%2026.3-green)
 ![Static Badge](https://img.shields.io/badge/CraftGround-2.9.1-blue)
 
 <img src="docs/craftground.webp" alt="CraftGround_Logo" width="50%"/>
@@ -14,7 +14,7 @@
 
 **CraftGround** provides a lightweight and customizable environment for reinforcement learning experiments using Minecraft.
 
-CraftGround supports Minecraft 1.21.0 (default), 1.16.5, 26.2, and 26.3. The other versions have separate Fabric runtimes. See [Minecraft 1.16.5 support](docs/mc1165_support.md) (the version MineRL 1.0 uses), [Minecraft 26.3 installation and capture modes](docs/mc263_support.md), and [Minecraft 26.2 & Vulkan Support](docs/mc262_vulkan_support.md).
+CraftGround supports Minecraft 1.21.0 (default), 1.11.2, 1.16.5, 26.2, and 26.3. See [Minecraft 1.11.2 support](docs/mc1112_support.md) (MineRL 0.4.4), [Minecraft 1.16.5 support](docs/mc1165_support.md) (MineRL 1.0), [Minecraft 26.3 installation and capture modes](docs/mc263_support.md), and [Minecraft 26.2 & Vulkan Support](docs/mc262_vulkan_support.md).
 
 ---
 

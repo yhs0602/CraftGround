@@ -35,6 +35,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+mc1112 = [
+  "craftground-runtime-mc1112>=0.1.0",
+]
+
 mc1165 = [
   "craftground-runtime-mc1165>=0.1.0",
 ]
@@ -72,7 +76,7 @@ repair-wheel-command = "" # Disable repair wheel command on macOS
 
 [tool.scikit-build]
 wheel.expand-macos-universal-tags = true
-sdist.exclude = ["docs", "figures", "paper", "poster", "/tools", ".github", ".idea", ".vscode", "minecraft/mc1165", "minecraft/mc121", "minecraft/mc262", "minecraft/mc263"]
+sdist.exclude = ["docs", "figures", "paper", "poster", "/tools", ".github", ".idea", ".vscode", "minecraft/mc1112", "minecraft/mc1165", "minecraft/mc121", "minecraft/mc262", "minecraft/mc263"]
 
 [tool.black]
 extend-exclude = '''

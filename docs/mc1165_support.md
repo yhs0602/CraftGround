@@ -1,8 +1,8 @@
 # Minecraft 1.16.5 support
 
 CraftGround can run Minecraft **1.16.5**, the version MineRL 1.0 uses (VPT, BASALT 2022), so agents and
-results can be compared against MineRL on the same game version. MineRL 0.4.x and MineDojo use 1.11.2,
-which CraftGround does not support.
+results can be compared against MineRL on the same game version. For MineRL 0.4.x and MineDojo's
+Minecraft version, see [Minecraft 1.11.2 support](mc1112_support.md).
 
 ## Install
 

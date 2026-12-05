@@ -1,0 +1,4 @@
+include LICENSE README.md build.gradle settings.gradle gradle.properties gradlew gradlew.bat log4j2.xml
+include gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties
+recursive-include src *.java *.json
+recursive-include shared-java *.java
