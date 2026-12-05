@@ -7,17 +7,23 @@ nav_order: 9
 
 CraftGround selects the 26.3 Fabric runtime with `mc_version="26.3"`. The default is still 1.21. The first reset builds and starts the client, downloads Minecraft assets, and creates a world.
 
-## Installing from this branch
+## Installation
 
 Use a full JDK 25 and set `JAVA_HOME` to that JDK so CMake can find the JNI headers. The runtime also needs CMake 3.28 or newer, a C++ toolchain, and OpenGL development libraries. Linux and Windows builds use GLEW. PNG capture requires libpng.
 
-From a checkout with the Python native-extension build dependencies installed, run
+Install CraftGround and the 26.3 runtime from PyPI.
+
+```sh
+python -m pip install 'craftground[mc263]==2.9.2'
+```
+
+From a checkout with the Python native-extension build dependencies installed, run the source install command.
 
 ```sh
 python -m pip install ./minecraft/mc121 ./minecraft/mc263 '.[mc263]'
 ```
 
-For locally built wheels, put both the core and runtime wheels in the same directory and run `python -m pip install --find-links ./dist 'craftground[mc263]==2.9.1'`.
+For locally built wheels, put the core and runtime wheels in the same directory and run `python -m pip install --find-links ./dist 'craftground[mc263]==2.9.2'`.
 
 ## Running an episode
 
@@ -36,7 +42,9 @@ finally:
 
 Set `cleanup_world=False` when creating the environment to keep a generated world after closing it. Opening an existing world by display name preserves its save.
 
-Sockets are the default transport and are required on Windows for all supported Minecraft versions. On macOS, pass `use_shared_memory=True` to `craftground.make` to exchange actions and observations through POSIX shared memory. Install both the core and the 26.3 runtime from this branch. On Apple Silicon, the integration tests cover RAW, stereo PNG with depth, Metal tensor capture, fast resets, and full Minecraft restarts over shared memory.
+Sockets are the default transport and are required on Windows for all supported Minecraft versions. On macOS, pass `use_shared_memory=True` to `craftground.make` to exchange actions and observations through POSIX shared memory. On Apple Silicon, the integration tests cover RAW, stereo PNG with depth, Metal tensor capture, fast resets, and full Minecraft restarts over shared memory.
+
+Set `CRAFTGROUND_AUDIO_LOOPBACK=1` before startup to receive game audio as 44.1 kHz stereo PCM. [PCM format and Python example](observation_space/index.md#audiowaveform)
 
 ## Capture modes
 

@@ -145,20 +145,30 @@ Represents a sound event detected by the agent.
 
 ## **AudioWaveform**
 
-Set `CRAFTGROUND_AUDIO_LOOPBACK=1` before starting a Minecraft 1.21, 26.2 or 26.3 environment to capture game audio. Minecraft sends its audio to the OpenAL Soft loopback device instead of the speakers. Each observation contains 50 ms of signed 16-bit little-endian PCM at 44,100 Hz, with the two stereo channels interleaved. `timestamp_ticks` gives the associated game tick.
+In CraftGround 2.9.2, set `CRAFTGROUND_AUDIO_LOOPBACK=1` before starting Minecraft 1.21, 26.2, or 26.3. With OpenAL Soft loopback available, Minecraft sends its audio to the loopback device for capture. Each observation contains 2,205 samples per channel, or 50 ms of signed 16-bit little-endian PCM at 44,100 Hz. The two stereo channels are interleaved in left, right order. `timestamp_ticks` gives the associated game tick.
 
 ```python
+import os
+
+import craftground
 import numpy as np
 
-full = obs["full"]
-if full.HasField("audio_waveform"):
-    audio = full.audio_waveform
-    samples = np.frombuffer(audio.pcm_data, dtype="<i2").reshape(
-        audio.num_samples, audio.channels
-    )
+os.environ["CRAFTGROUND_AUDIO_LOOPBACK"] = "1"
+env = craftground.make(mc_version="26.3")
+try:
+    obs, _ = env.reset()
+    full = obs["full"]
+    if full.HasField("audio_waveform"):
+        audio = full.audio_waveform
+        samples = np.frombuffer(audio.pcm_data, dtype="<i2").reshape(
+            audio.num_samples, audio.channels
+        )
+        print(samples.shape)  # (2205, 2)
+finally:
+    env.close()
 ```
 
-The field is absent when capture is disabled or the OpenAL loopback device is unavailable.
+Capture is off by default. The field is absent when capture is disabled, the runtime lacks PCM support, or the OpenAL loopback device is unavailable. Accelerated simulation produces the same 50 ms block per observation. Play concatenated blocks at 44.1 kHz to preserve pitch on the game timeline.
 
 ---
 

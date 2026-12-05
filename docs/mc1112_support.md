@@ -1,7 +1,6 @@
 # Minecraft 1.11.2 support
 
-CraftGround's Legacy Fabric runtime runs the Minecraft version used by MineRL
-0.4.4. It uses the regular CraftGround API and action spaces.
+The Legacy Fabric runtime in CraftGround 2.9.2 runs the Minecraft version used by MineRL 0.4.4. It uses the regular CraftGround API and action spaces.
 
 ## Install and run
 
@@ -12,7 +11,7 @@ OpenGL and XRandR. A headless machine can use Xvfb, with the `xrandr` program on
 `PATH` (Ubuntu package `x11-xserver-utils`).
 
 ```bash
-python -m pip install 'craftground[mc1112]'
+python -m pip install 'craftground[mc1112]==2.9.2'
 ```
 
 From a checkout, install both packages together.

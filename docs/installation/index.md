@@ -5,11 +5,7 @@ nav_order: 2
 
 # **Installation Guide**  
 
-CraftGround requires the **latest version of CMake** to properly detect **CUDA libraries** and function correctly.  
-
-> ⚠️ The default package manager (e.g., `apt`) **only provides an outdated version** of CMake (e.g., `3.10.2`), which is **insufficient** for CraftGround.  
-
-To ensure a smooth setup, **install the latest CMake version** via **Conda** or **pip** instead of using system package managers.
+CraftGround requires CMake 3.28 or newer to build its native code. Install a compatible version with Conda or pip if needed.
 
 ---
 
@@ -22,11 +18,17 @@ conda install -c conda-forge openjdk=21 cmake glew libpng zlib opengl flite
 pip install craftground
 ```
 
-This will:  
-✅ **Create a new Conda environment** named `exp_craftground`  
-✅ **Install the latest CMake** from `conda-forge`  
-✅ **Install required dependencies** (`GLEW`, `OpenGL`, `libpng`, etc.)  
-✅ **Install CraftGround** via `pip`  
+Install an extra to add a Minecraft runtime. The base package installs Minecraft 1.21.
+
+| Minecraft | Install CraftGround 2.9.2 | JVM used by the runtime |
+| --- | --- | --- |
+| 1.21 | `pip install 'craftground==2.9.2'` | JDK 21 |
+| 1.11.2 | `pip install 'craftground[mc1112]==2.9.2'` | JDK 21 |
+| 1.16.5 | `pip install 'craftground[mc1165]==2.9.2'` | JDK 21 |
+| 26.2 | `pip install 'craftground[mc262]==2.9.2'` | JDK 25 |
+| 26.3 | `pip install 'craftground[mc263]==2.9.2'` | JDK 25 |
+
+Select your runtime with `craftground.make(mc_version="26.3")` or the installed Minecraft version. The 26.2 and 26.3 Gradle builds can download JDK 25 when it is missing. [Game audio observations](../observation_space/index.md#audiowaveform)
 
 ---
 
@@ -82,7 +84,7 @@ If you encounter issues where `cmake` is missing or an outdated version is detec
 ```bash
 cmake --version
 ```
-> ✅ Expected Output: `cmake version 3.21.0` or later.  
+> `cmake` should report version 3.28.0 or later.
 
 #### **Manually Install Latest CMake** (If Needed)  
 ```bash

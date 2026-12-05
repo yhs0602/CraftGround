@@ -5,7 +5,7 @@
 [![Gradle Build](https://github.com/yhs0602/CraftGround/actions/workflows/gradle.yml/badge.svg)](https://github.com/yhs0602/CraftGround/actions/workflows/gradle.yml)
 <!-- [![Coverage Badge](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/yhs0602/8497c0c395a8d6b18d1e81f05ff57dba/raw/craftground__heads_main.json)]() -->
 ![Static Badge](https://img.shields.io/badge/Minecraft-1.11.2%20%7C%201.16.5%20%7C%201.21.0%20%7C%2026.2%20%7C%2026.3-green)
-![Static Badge](https://img.shields.io/badge/CraftGround-2.9.1-blue)
+![Static Badge](https://img.shields.io/badge/CraftGround-2.9.2-blue)
 
 <img src="docs/craftground.webp" alt="CraftGround_Logo" width="50%"/>
 
@@ -26,6 +26,7 @@ CraftGround supports Minecraft 1.21.0 (default), 1.11.2, 1.16.5, 26.2, and 26.3.
 - [Run your first experiment](#run-your-first-experiment)
   - [Example repositories](#example-repositories)
   - [Example code](#example-code)
+  - [Game audio observations](#game-audio-observations)
 - [Environment Specifications](#environment-specifications)
   - [How to execute minecraft command in a gymnasium wrapper?](#how-to-execute-minecraft-command-in-a-gymnasium-wrapper)
 - [Technical Details](#technical-details)
@@ -51,13 +52,10 @@ pixi install --locked
 pixi run python
 ```
 
-The environment builds the CraftGround core and the 1.16.5, 1.21, 26.2, and 26.3 runtimes
-from the checkout, and installs PyTorch from PyPI. Choose a
-version in Python with `craftground.make(mc_version="1.21")`, `"1.16.5"`, `"26.2"`, or `"26.3"`.
+The environment builds CraftGround and the 1.16.5, 1.21, 26.2, and 26.3 runtimes from the checkout and installs PyTorch from PyPI. Select a runtime with `craftground.make(mc_version="26.3")` or use `"1.21"`, `"1.16.5"`, or `"26.2"`. [Install the 1.11.2 runtime](docs/mc1112_support.md#install-and-run) to use `mc_version="1.11.2"`.
 
 Use a working graphics display to launch Minecraft. On a Mac with an active
-desktop session, run `pixi run --locked smoke-multiversion` to check all three
-versions. On a headless Ubuntu host with Xvfb and Mesa's OpenGL and Vulkan drivers
+desktop session, run `pixi run --locked smoke-multiversion` to check 1.16.5, 1.21, 26.2, and 26.3. On a headless Ubuntu host with Xvfb and Mesa's OpenGL and Vulkan drivers
 installed, use the following command. Minecraft 26.3 uses Vulkan under Xvfb.
 
 ```sh
@@ -145,6 +143,17 @@ model = A2C("MlpPolicy", env, verbose=1)
 model.learn(total_timesteps=10000)
 model.save("a2c_craftground")
 ```
+
+### Game audio observations
+
+CraftGround 2.9.2 can capture game audio on Minecraft 1.21, 26.2, and 26.3. Capture is opt-in and requires OpenAL Soft loopback support. Each observation carries 50 ms of signed 16-bit stereo PCM at 44.1 kHz in `obs["full"].audio_waveform`.
+
+```bash
+python -m pip install 'craftground[mc263]==2.9.2'
+CRAFTGROUND_AUDIO_LOOPBACK=1 python my_experiment.py
+```
+
+Use `craftground.make(mc_version="26.3")` in `my_experiment.py`. For Minecraft 1.21, install `craftground==2.9.2` and call `craftground.make()`. For 26.2, install the `mc262` extra and select `mc_version="26.2"`. [Reading PCM in Python](docs/observation_space/index.md#audiowaveform)
 
 ## Environment Specifications
 For detailed specifications, refer to the following documents:

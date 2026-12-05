@@ -22,4 +22,6 @@ This significantly reduces per-step overhead for GPU-based training pipelines co
 
 ## Further reading
 
+CraftGround 2.9.2 adds opt-in PCM capture for Minecraft 26.2. Install the `mc262` extra and set `CRAFTGROUND_AUDIO_LOOPBACK=1` before starting the client. [PCM format and Python example](observation_space/index.md#audiowaveform)
+
 For implementation-level details (decompiled engine internals, frame/fence ordering, capture pipeline design), see the internal engineering notes in [`26_2_vulkan_capture.md`](26_2_vulkan_capture.md) and [`26_2_MigrationPlan.md`](26_2_MigrationPlan.md).
