@@ -38,6 +38,7 @@ The main observation structure, containing all relevant environment information.
 | `inventory`            | `repeated ItemStack`                 | Items in the player's inventory.                            |
 | `raycast_result`       | `HitResult`                          | Information about the block/entity the agent is looking at. |
 | `sound_subtitles`      | `repeated SoundEntry`                | List of detected environmental sounds.                      |
+| `audio_waveform`       | `AudioWaveform`                      | Game audio samples when OpenAL loopback capture is active.  |
 | `status_effects`       | `repeated StatusEffect`              | List of active status effects.                              |
 | `killed_statistics`    | `map<string, int32>`                 | Map of killed entities and their counts.                    |
 | `mined_statistics`     | `map<string, int32>`                 | Map of mined blocks and their counts.                       |
@@ -139,6 +140,25 @@ Represents a sound event detected by the agent.
 | `translate_key` | `string` | Sound translation key.         |
 | `age`           | `int64`  | Time since the sound occurred. |
 | `x, y, z`       | `double` | Location of the sound source.  |
+
+---
+
+## **AudioWaveform**
+
+Set `CRAFTGROUND_AUDIO_LOOPBACK=1` before starting a Minecraft 1.21 environment to capture game audio. In this mode Minecraft sends its audio to the OpenAL Soft loopback device, so the game audio is available in observations and does not play through the speakers. The runtime emits 50 ms of signed 16-bit little-endian PCM at 44,100 Hz per observation. The two stereo channels are interleaved. The observation also carries the associated game tick in `timestamp_ticks`.
+
+```python
+import numpy as np
+
+full = obs["full"]
+if full.HasField("audio_waveform"):
+    audio = full.audio_waveform
+    samples = np.frombuffer(audio.pcm_data, dtype="<i2").reshape(
+        audio.num_samples, audio.channels
+    )
+```
+
+The field is absent when capture is disabled or the OpenAL loopback device is unavailable.
 
 ---
 
