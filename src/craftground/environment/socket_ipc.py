@@ -95,9 +95,10 @@ class SocketIPC(IPCInterface):
                 return port
 
     def _send_initial_environment(self, initial_env: InitialEnvironmentMessage):
-        v = initial_env.SerializeToString()
-        self.sock.send(struct.pack("<I", len(v)))
-        self.sock.sendall(v)
+        self._send_frame(initial_env.SerializeToString())
+
+    def _send_frame(self, payload: bytes):
+        self.sock.sendall(struct.pack("<I", len(payload)) + payload)
 
     def send_action(
         self, action: ActionSpaceMessageV2, commands: Optional[List[str]] = None
@@ -107,9 +108,7 @@ class SocketIPC(IPCInterface):
 
         self.logger.log("Sending action and commands")
         action.commands.extend(commands)
-        v = action.SerializeToString()
-        self.sock.send(struct.pack("<I", len(v)))
-        self.sock.sendall(v)
+        self._send_frame(action.SerializeToString())
         self.logger.log("Sent action and commands")
 
     def read_observation(self) -> ObservationSpaceMessage:
@@ -188,27 +187,14 @@ class SocketIPC(IPCInterface):
         )
 
     def send_commands(self, commands: List[str]):
-        # print("Sending command")
-        action_space = action_v2_dict_to_message(no_op_v2())
-        action_space.commands.extend(commands)
-        v = action_space.SerializeToString()
-        self.sock.send(struct.pack("<I", len(v)))
-        self.sock.sendall(v)
-        # print("Sent command")
+        self.send_action(action_v2_dict_to_message(no_op_v2()), commands)
 
     def send_action_and_commands(
         self,
         action_v2: Dict[str, Union[bool, float]],
         commands: List[str],
     ):
-        self.logger.log("Sending action and commands")
-        action_space = self.action_v2_dict_to_message(action_v2)
-
-        action_space.commands.extend(commands)
-        v = action_space.SerializeToString()
-        self.sock.send(struct.pack("<I", len(v)))
-        self.sock.sendall(v)
-        self.logger.log("Sent action and commands")
+        self.send_action(action_v2_dict_to_message(action_v2), commands)
 
     def send_fastreset2(self, extra_commands: List[str] = None):
         extra_cmd_str = ""
@@ -312,6 +298,7 @@ class SocketIPC(IPCInterface):
             except (socket.timeout, ConnectionError):
                 conn.close()
                 continue
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             conn.settimeout(30)
             self.sock = conn
             return

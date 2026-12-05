@@ -1,6 +1,6 @@
 package com.kyhsgeekcode.minecraftenv.legacy;
 
-import com.google.protobuf.ByteString;
+import com.google.protobuf.UnsafeByteOperations;
 import com.kyhsgeekcode.minecraftenv.legacy.mixin.WorldRendererAccessor;
 import com.kyhsgeekcode.minecraftenv.proto.ActionSpace.ActionSpaceMessageV2;
 import com.kyhsgeekcode.minecraftenv.proto.InitialEnvironment.HandshakeAck;
@@ -43,7 +43,7 @@ public final class LegacyEnvironment {
     private final ByteBuffer pixels;
     private boolean worldStarted;
     private Future<?> setup;
-    private boolean active;
+    private volatile boolean active;
     private volatile boolean closed;
     // Published to the server by the monitor in ServerTicks.advance().
     private List<String> commands = Collections.emptyList();
@@ -88,7 +88,8 @@ public final class LegacyEnvironment {
     }
 
     public static boolean isControlled() {
-        return instance != null && instance.active;
+        LegacyEnvironment environment = instance;
+        return environment != null && environment.active && !environment.closed;
     }
 
     public boolean beginFrame() {
@@ -107,12 +108,15 @@ public final class LegacyEnvironment {
             if (action.getCommandsList().contains("exit")) {
                 return stop();
             }
-            commands = new ArrayList<>();
-            for (String command : action.getCommandsList()) {
-                if (command.equals("respawn")) {
-                    client.player.requestRespawn();
-                } else {
-                    commands.add(command);
+            commands = action.getCommandsList();
+            if (commands.contains("respawn")) {
+                commands = new ArrayList<>(action.getCommandsCount());
+                for (String command : action.getCommandsList()) {
+                    if (command.equals("respawn")) {
+                        client.player.requestRespawn();
+                    } else {
+                        commands.add(command);
+                    }
                 }
             }
             applyInput(action);
@@ -311,15 +315,22 @@ public final class LegacyEnvironment {
             .setIsOnGround(player.onGround).setExperience(player.totalExperience)
             .setWorldTime(client.getServer().getWorld(0).getLastUpdateTime());
         pixels.clear();
-        int previousAlignment = GL11.glGetInteger(GL11.GL_PACK_ALIGNMENT);
-        try {
-            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
-            GL11.glReadPixels(0, 0, config.getImageSizeX(), config.getImageSizeY(),
-                GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, pixels);
-        } finally {
-            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, previousAlignment);
+        int width = config.getImageSizeX();
+        int height = config.getImageSizeY();
+        if (width % 8 == 0) {
+            // Every legal pack alignment divides this row size.
+            GL11.glReadPixels(0, 0, width, height, GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, pixels);
+        } else {
+            int previousAlignment = GL11.glGetInteger(GL11.GL_PACK_ALIGNMENT);
+            try {
+                GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
+                GL11.glReadPixels(0, 0, width, height, GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, pixels);
+            } finally {
+                GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, previousAlignment);
+            }
         }
-        return observation.setImage(ByteString.copyFrom(pixels)).build();
+        // The render thread writes and flushes the message before reusing this direct buffer.
+        return observation.setImage(UnsafeByteOperations.unsafeWrap(pixels)).build();
     }
 
     private boolean stop() {

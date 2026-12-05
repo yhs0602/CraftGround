@@ -42,9 +42,11 @@ finally:
 - Observations include one RAW RGB frame as an `H × W × 3` NumPy array, player
   position and pose, health, hunger, experience, and world time. The runtime uses
   local TCP and CPU framebuffer readback.
-- Each action advances one client and integrated server tick. Each reset starts
-  a fresh world and accepts a seed and `options["extra_commands"]`. Commands use
-  Minecraft 1.11.2 syntax. The run directory is removed on close by default.
+- Each action advances one client and integrated server tick. Once the world
+  is ready, action arrival replaces the server's 50 ms tick wait. The server
+  stays parked between actions. Each reset starts a fresh world and accepts
+  a seed and `options["extra_commands"]`. Commands use Minecraft 1.11.2 syntax.
+  The run directory is removed on close by default.
 - The available world types are default, superflat, large biomes, and amplified.
   The runtime supports the base observation fields above. Depth, LiDAR,
   stereo, shared memory, and zero-copy are outside this runtime's feature set.

@@ -2,7 +2,7 @@
 
 import os
 from pathlib import Path
-from time import sleep
+from time import perf_counter, sleep
 
 import numpy as np
 import pytest
@@ -60,6 +60,14 @@ def test_mc1112_reset_step_capture_and_close():
         assert np.hypot(dx, dz) > 0.5
         assert moved["full"].world_time == start.world_time + 13
         assert not np.array_equal(moved["rgb"], turned["rgb"])
+
+        idle = no_op_v2()
+        tick_before_burst = moved["full"].world_time
+        burst_start = perf_counter()
+        for tick in range(tick_before_burst + 1, tick_before_burst + 65):
+            obs, *_ = env.step(idle)
+            assert obs["full"].world_time == tick
+        assert perf_counter() - burst_start < 3.0  # Vanilla pacing requires 3.2 s.
     finally:
         env.close()
 
