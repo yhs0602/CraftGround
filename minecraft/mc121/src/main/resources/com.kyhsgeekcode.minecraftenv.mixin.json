@@ -26,6 +26,7 @@
     "RenderLayerTrianglesMixin",
     "RenderSystemPollEventsInvoker",
     "RenderTickCounterAccessor",
+    "SoundEngineMixin",
     "TickSpeedMixin",
     "WindowOffScreenMixin",
     "WindowSizeAccessor",

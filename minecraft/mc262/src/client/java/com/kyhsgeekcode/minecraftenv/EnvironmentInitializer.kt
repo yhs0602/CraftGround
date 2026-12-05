@@ -137,7 +137,7 @@ class EnvironmentInitializer(
         setRenderDistance(client, initialEnvironment.renderDistance)
         setSimulationDistance(client, initialEnvironment.simulationDistance)
         disableVSync(client)
-        disableSound(client)
+        configureSound(client)
         disableTutorial(client)
         setMaxFPSToUnlimited(client)
         if (initialEnvironment.noFovEffect) {
@@ -503,9 +503,13 @@ class EnvironmentInitializer(
         }
     }
 
-    private fun disableSound(client: Minecraft) {
-        client.options?.let {
-            it.getSoundSourceOptionInstance(SoundSource.MASTER).set(0.0)
+    private fun configureSound(client: Minecraft) {
+        val masterVolume = client.options.getSoundSourceOptionInstance(SoundSource.MASTER)
+        if (!AudioLoopbackCapturer.isActive()) {
+            masterVolume.set(0.0)
+        } else if (masterVolume.get() == 0.0) {
+            // A previous run without capture may have saved the muted setting.
+            masterVolume.set(1.0)
         }
     }
 

@@ -3,6 +3,7 @@
 	"package": "com.kyhsgeekcode.minecraftenv.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"client": [
+		"AudioLibraryMixin",
 		"ClientCommonNetworkHandlerClientAccessor",
 		"DisableRegionalComplianceMixin",
 		"ClientEntityRenderDispatcherAccessor",

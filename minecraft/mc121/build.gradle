@@ -256,6 +256,7 @@ sourceSets {
         }
         kotlin {
             srcDir new File(sharedRoot, 'shared-java/src/main/kotlin')
+            srcDir new File(sharedRoot, 'shared-java/src/audio/kotlin')
         }
     }
 }

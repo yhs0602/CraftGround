@@ -691,6 +691,7 @@ class MinecraftEnv :
                     soundSubtitles.addAll(
                         soundListener!!.entries.map { it.toMessage() },
                     )
+                    AudioLoopbackCapturer.capture(world.time)?.let { audioWaveform = it }
                     statusEffects.addAll(
                         player.statusEffects.map { it.toMessage() },
                     )
